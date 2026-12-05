@@ -1,0 +1,6 @@
+{
+  "name": "meteoGH — Ghana Meteorological Agency Weather Intelligence",
+  "description": "National weather intelligence platform for the Ghana Meteorological Agency (GMet) featuring real-time WIS 2.0 SYNOP observations, Open-Meteo forecasts, 16-region interactive GIS mapping, Haversine nearest-station positioning, historical climate explorer, and weather alerts.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
