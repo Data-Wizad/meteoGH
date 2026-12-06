@@ -8,10 +8,8 @@ import type {
   ProviderStatus,
 } from '../types.ts';
 
-const MET_NO_BASE =
-  process.env.MET_NO_BASE_URL || 'https://api.met.no/weatherapi/locationforecast/2.0';
-const MET_NO_USER_AGENT =
-  process.env.MET_NO_USER_AGENT || 'meteoGH/1.0 (https://meteo.gov.gh)';
+const MET_NO_BASE = 'https://api.met.no/weatherapi/locationforecast/2.0';
+const MET_NO_USER_AGENT = 'meteoGH/1.0 (https://meteo.gov.gh)';
 
 export function metNoSymbolToLabel(symbolCode?: string | null): string {
   if (!symbolCode) return 'Variable Clouds';

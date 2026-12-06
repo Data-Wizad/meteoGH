@@ -1,12 +1,18 @@
+import crypto from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyBearerToken } from '@/lib/firebase-admin.ts';
 import { requireAdminResponse, verifyMfaSessionHeader } from '@/lib/security/mfa-server.ts';
+import { extractClientIp } from '@/lib/security/sanitize.ts';
 import { maskClientIp } from '@/lib/security/usage-profile.ts';
+import { checkRateLimit } from '@/lib/weather/cache.ts';
+import { GHANA_16_REGIONS } from '@/lib/weather/ghana-data.ts';
 import { getWeatherAlertsBundle } from '@/lib/weather/providers/index.ts';
 import { db, isSqlConfigured } from '@/src/db/index.ts';
 import { weatherAlerts } from '@/src/db/schema.ts';
 import { getOrCreateUser, recordUsageEvent } from '@/src/db/users.ts';
+
+const VALID_GHANA_REGIONS = new Set(GHANA_16_REGIONS.map((r) => r.name));
 
 export async function GET() {
   try {
@@ -31,11 +37,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Database unavailable.' }, { status: 503 });
   }
 
+  const ip = extractClientIp(req.headers);
+  if (!checkRateLimit(`alerts-write:${decoded.uid}:${ip}`, 30, 60).allowed) {
+    return NextResponse.json({ error: 'Rate limit exceeded.' }, { status: 429 });
+  }
+
   try {
     const user = await getOrCreateUser(
       decoded.uid,
       decoded.email || `${decoded.uid}@user.local`,
-      decoded.name
+      decoded.name,
+      decoded.email_verified === true
     );
 
     const adminDenied = requireAdminResponse(user, decoded);
@@ -68,12 +80,19 @@ export async function POST(req: NextRequest) {
     const description = (body.description || '').trim();
     const recommendedAction = (body.recommendedAction || '').trim();
     const affectedRegions = Array.isArray(body.affectedRegions)
-      ? body.affectedRegions.filter((r) => typeof r === 'string' && r.trim().length > 0)
+      ? Array.from(
+          new Set(
+            body.affectedRegions
+              .filter((r): r is string => typeof r === 'string')
+              .map((r) => r.trim().slice(0, 80))
+              .filter((r) => r.length > 0 && (VALID_GHANA_REGIONS.has(r) || r === 'Ghana'))
+          )
+        ).slice(0, 16)
       : [];
 
     if (title.length < 5 || description.length < 10 || affectedRegions.length === 0) {
       return NextResponse.json(
-        { error: 'Title, description, and at least one affected region are required.' },
+        { error: 'Title, description, and at least one valid Ghana region are required.' },
         { status: 400 }
       );
     }
@@ -87,12 +106,13 @@ export async function POST(req: NextRequest) {
       ? body.severity!
       : 'advisory';
 
-    const validHours = Math.min(168, Math.max(1, Number(body.validHours || 24)));
+    const rawValidHours = Number(body.validHours);
+    const validHours = Number.isFinite(rawValidHours)
+      ? Math.min(168, Math.max(1, rawValidHours))
+      : 24;
     const now = new Date();
     const expiresAt = new Date(now.getTime() + validHours * 3600 * 1000);
-    const alertCode = `GMET-${now.toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(
-      1000 + Math.random() * 9000
-    )}`;
+    const alertCode = `GMET-${now.toISOString().slice(0, 10).replace(/-/g, '')}-${crypto.randomInt(1000, 10000)}`;
 
     const isOfficialGmet = Boolean(body.isOfficialGmet);
     const issuingAuthority = isOfficialGmet
@@ -145,11 +165,17 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: 'Database unavailable.' }, { status: 503 });
   }
 
+  const ip = extractClientIp(req.headers);
+  if (!checkRateLimit(`alerts-write:${decoded.uid}:${ip}`, 30, 60).allowed) {
+    return NextResponse.json({ error: 'Rate limit exceeded.' }, { status: 429 });
+  }
+
   try {
     const user = await getOrCreateUser(
       decoded.uid,
       decoded.email || `${decoded.uid}@user.local`,
-      decoded.name
+      decoded.name,
+      decoded.email_verified === true
     );
     const adminDenied = requireAdminResponse(user, decoded);
     if (adminDenied) return adminDenied;
@@ -198,6 +224,10 @@ export async function PATCH(req: NextRequest) {
       updates.isOfficialGmet = body.isOfficialGmet;
     }
 
+    if (Object.keys(updates).length === 0) {
+      return NextResponse.json({ error: 'At least one valid field is required to update alert.' }, { status: 400 });
+    }
+
     const updated = await db
       .update(weatherAlerts)
       .set(updates)
@@ -233,11 +263,17 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: 'Database unavailable.' }, { status: 503 });
   }
 
+  const ip = extractClientIp(req.headers);
+  if (!checkRateLimit(`alerts-write:${decoded.uid}:${ip}`, 30, 60).allowed) {
+    return NextResponse.json({ error: 'Rate limit exceeded.' }, { status: 429 });
+  }
+
   try {
     const user = await getOrCreateUser(
       decoded.uid,
       decoded.email || `${decoded.uid}@user.local`,
-      decoded.name
+      decoded.name,
+      decoded.email_verified === true
     );
     const adminDenied = requireAdminResponse(user, decoded);
     if (adminDenied) return adminDenied;

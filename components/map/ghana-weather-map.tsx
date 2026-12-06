@@ -4,8 +4,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useQuery } from '@tanstack/react-query';
-import { Layers, MapPin, Navigation } from 'lucide-react';
+import { AlertTriangle, Layers, MapPin, Navigation, RefreshCw } from 'lucide-react';
 import { useWeatherApp } from '@/components/providers/app-providers.tsx';
+import { escapeHtml } from '@/lib/security/sanitize.ts';
 import {
   degreesToCompass,
   formatPrecipitationMm,
@@ -107,7 +108,7 @@ export function GhanaWeatherMap({
   const geoJsonLayerRef = useRef<L.GeoJSON | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
 
-  const { data, isLoading } = useQuery<MapLayersResponse>({
+  const { data, isLoading, isError, refetch } = useQuery<MapLayersResponse>({
     queryKey: ['map-layers'],
     queryFn: async () => {
       const res = await fetch('/api/weather/map-layers');
@@ -147,7 +148,11 @@ export function GhanaWeatherMap({
     }
 
     return () => {
-      map.remove();
+      try {
+        map.remove();
+      } catch {
+        // ignore cleanup race on fast unmount
+      }
       mapRef.current = null;
       tileLayerRef.current = null;
       geoJsonLayerRef.current = null;
@@ -223,14 +228,15 @@ export function GhanaWeatherMap({
           } | null;
           activeAlertsCount?: number;
         };
-        const name = props.shapeName || 'Region';
+        const name = escapeHtml(props.shapeName || 'Region');
         const s = props.summary;
+        const avgTempLabel = escapeHtml(formatTempValue(s?.avgTempC, unitSystem));
         leafletLayer.bindTooltip(
           `<div style="font-size:12px;">
             <strong>${name}</strong><br/>
-            Stations: ${s?.reportingCount ?? 0}/${s?.stationCount ?? 0} reporting<br/>
-            Avg Temp: ${formatTempValue(s?.avgTempC, unitSystem)}<br/>
-            Alerts: ${props.activeAlertsCount ?? 0}
+            Stations: ${Number(s?.reportingCount ?? 0)}/${Number(s?.stationCount ?? 0)} reporting<br/>
+            Avg Temp: ${avgTempLabel}<br/>
+            Alerts: ${Number(props.activeAlertsCount ?? 0)}
           </div>`,
           { sticky: true }
         );
@@ -268,20 +274,36 @@ export function GhanaWeatherMap({
           ? `${formatWindSpeedKmh(obs.windSpeedMs * 3.6, unitSystem)} ${degreesToCompass(obs.windDirectionDeg)}`
           : '—';
 
+      const safeStationName = escapeHtml(station.name);
+      const safeRegionName = escapeHtml(station.regionName);
+      const safeWigosId = escapeHtml(station.wigosId);
+      const safeTemp = escapeHtml(formatTempValue(obs?.temperatureC, unitSystem));
+      const safeHumidity =
+        obs?.relativeHumidityPct !== null && obs?.relativeHumidityPct !== undefined
+          ? `${escapeHtml(obs.relativeHumidityPct)}%`
+          : '—';
+      const safeWind = escapeHtml(windText);
+      const safeRain = escapeHtml(formatPrecipitationMm(obs?.precipitationMm, unitSystem));
+      const safePressure = obs?.pressureHpa ? `${escapeHtml(obs.pressureHpa)} hPa` : '—';
+      const safeStatus = escapeHtml(station.status);
+      const safeObserved = obs
+        ? `Observed: ${escapeHtml(new Date(obs.reportTime).toUTCString().slice(5, 22))} (${escapeHtml(obs.freshness.label)})`
+        : 'No recent SYNOP report';
+
       const popupHtml = `
         <div style="min-width:210px;font-size:12px;line-height:1.45;">
-          <div style="font-weight:700;font-size:13px;margin-bottom:2px;">${station.name}</div>
-          <div style="color:#64748b;margin-bottom:6px;">${station.regionName} · WIGOS ${station.wigosId}</div>
+          <div style="font-weight:700;font-size:13px;margin-bottom:2px;">${safeStationName}</div>
+          <div style="color:#64748b;margin-bottom:6px;">${safeRegionName} · WIGOS ${safeWigosId}</div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;margin-bottom:6px;">
-            <div>Temp: <strong>${formatTempValue(obs?.temperatureC, unitSystem)}</strong></div>
-            <div>RH: <strong>${obs?.relativeHumidityPct !== null && obs?.relativeHumidityPct !== undefined ? `${obs.relativeHumidityPct}%` : '—'}</strong></div>
-            <div>Wind: <strong>${windText}</strong></div>
-            <div>Rain: <strong>${formatPrecipitationMm(obs?.precipitationMm, unitSystem)}</strong></div>
-            <div>Pressure: <strong>${obs?.pressureHpa ? `${obs.pressureHpa} hPa` : '—'}</strong></div>
-            <div>Status: <strong>${station.status}</strong></div>
+            <div>Temp: <strong>${safeTemp}</strong></div>
+            <div>RH: <strong>${safeHumidity}</strong></div>
+            <div>Wind: <strong>${safeWind}</strong></div>
+            <div>Rain: <strong>${safeRain}</strong></div>
+            <div>Pressure: <strong>${safePressure}</strong></div>
+            <div>Status: <strong>${safeStatus}</strong></div>
           </div>
           <div style="font-size:11px;color:#64748b;">
-            ${obs ? `Observed: ${new Date(obs.reportTime).toUTCString().slice(5, 22)} (${obs.freshness.label})` : 'No recent SYNOP report'}
+            ${safeObserved}
           </div>
         </div>
       `;
@@ -301,7 +323,7 @@ export function GhanaWeatherMap({
     });
     L.marker([activeLocation.latitude, activeLocation.longitude], { icon: activeIcon })
       .bindPopup(
-        `<strong>${activeLocation.name}</strong><br/>${activeLocation.latitude.toFixed(4)}°, ${activeLocation.longitude.toFixed(4)}°`
+        `<strong>${escapeHtml(activeLocation.name)}</strong><br/>${activeLocation.latitude.toFixed(4)}°, ${activeLocation.longitude.toFixed(4)}°`
       )
       .addTo(markersGroup);
 
@@ -423,6 +445,24 @@ export function GhanaWeatherMap({
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-900/15 backdrop-blur-[1px]">
             <div className="rounded-lg bg-white px-4 py-2 text-xs font-medium text-slate-700 shadow dark:bg-slate-900 dark:text-slate-200">
               Loading Ghana 16-region GIS layers...
+            </div>
+          </div>
+        )}
+        {isError && !isLoading && (
+          <div className="absolute inset-0 z-[500] flex items-center justify-center bg-slate-900/35 backdrop-blur-[1px] p-4">
+            <div className="flex flex-col items-center gap-2 rounded-xl border border-rose-200 bg-white px-5 py-4 text-center shadow-lg dark:border-rose-900 dark:bg-slate-900">
+              <AlertTriangle className="h-5 w-5 text-rose-600 dark:text-rose-400" />
+              <p className="text-xs font-medium text-slate-800 dark:text-slate-200">
+                Unable to load Ghana GIS map layers right now.
+              </p>
+              <button
+                type="button"
+                onClick={() => refetch()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B2545] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#133863] dark:bg-sky-600 dark:hover:bg-sky-500"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Retry Map Load
+              </button>
             </div>
           </div>
         )}

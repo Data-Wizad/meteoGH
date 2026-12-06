@@ -17,7 +17,9 @@ export async function verifyBearerToken(req: NextRequest): Promise<DecodedIdToke
     return null;
   }
   const token = authHeader.slice('Bearer '.length).trim();
-  if (!token) return null;
+  if (!token || token.length < 20 || token.length > 8192 || /\s/.test(token)) {
+    return null;
+  }
   try {
     return await adminAuth.verifyIdToken(token);
   } catch {

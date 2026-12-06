@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download, Radio, RefreshCw, Search, Star } from 'lucide-react';
+import { AlertTriangle, Download, Radio, RefreshCw, Search, Star } from 'lucide-react';
 import { useWeatherApp } from '@/components/providers/app-providers.tsx';
 import { Button, Card, Input, SelectField } from '@/components/ui/primitives.tsx';
 import { GHANA_16_REGIONS } from '@/lib/weather/ghana-data.ts';
@@ -34,7 +34,7 @@ export default function LiveExplorerPage() {
   const [freshnessFilter, setFreshnessFilter] = useState('all');
   const [queryText, setQueryText] = useState('');
 
-  const { data, isLoading, refetch, isFetching } = useQuery<StationsResponse>({
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery<StationsResponse>({
     queryKey: ['stations-explorer', activeLocation.latitude, activeLocation.longitude],
     queryFn: async () => {
       const params = new URLSearchParams({
@@ -119,6 +119,21 @@ export default function LiveExplorerPage() {
           </Button>
         </div>
       </div>
+
+      {isError && (
+        <Card className="flex flex-wrap items-center justify-between gap-3 border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+            <span>
+              {error instanceof Error ? error.message : 'Unable to fetch live SYNOP station stream.'}
+            </span>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => refetch()}>
+            <RefreshCw className="h-3.5 w-3.5" />
+            Retry Sync
+          </Button>
+        </Card>
+      )}
 
       {/* Provider Telemetry Summary */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

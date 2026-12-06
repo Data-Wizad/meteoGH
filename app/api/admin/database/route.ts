@@ -3,7 +3,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyBearerToken } from '@/lib/firebase-admin.ts';
 import { requireAdminResponse, verifyMfaSessionHeader } from '@/lib/security/mfa-server.ts';
 import { isAdminEmail } from '@/lib/security/rbac.ts';
+import { extractClientIp } from '@/lib/security/sanitize.ts';
 import { maskClientIp, resolveProfileTier } from '@/lib/security/usage-profile.ts';
+import { checkRateLimit } from '@/lib/weather/cache.ts';
 import { GHANA_16_REGIONS } from '@/lib/weather/ghana-data.ts';
 import { db, isSqlConfigured } from '@/src/db/index.ts';
 import { regions, weatherAlerts, weatherObservations, weatherStations, users } from '@/src/db/schema.ts';
@@ -28,10 +30,16 @@ async function authenticateAdmin(req: NextRequest, requireMfaOnMutation = false)
     return { error: NextResponse.json({ error: 'Database unavailable' }, { status: 503 }) };
   }
 
+  const ip = extractClientIp(req.headers);
+  if (!checkRateLimit(`admin:${decoded.uid}:${ip}`, requireMfaOnMutation ? 60 : 120, 60).allowed) {
+    return { error: NextResponse.json({ error: 'Rate limit exceeded.' }, { status: 429 }) };
+  }
+
   const user = await getOrCreateUser(
     decoded.uid,
     decoded.email || `${decoded.uid}@user.local`,
-    decoded.name
+    decoded.name,
+    decoded.email_verified === true
   );
 
   const adminDenied = requireAdminResponse(user, decoded);
@@ -283,6 +291,10 @@ export async function PATCH(req: NextRequest) {
         updates.isOfficialGmet = body.isOfficialGmet;
       }
 
+      if (Object.keys(updates).length === 0) {
+        return NextResponse.json({ error: 'At least one valid alert field is required.' }, { status: 400 });
+      }
+
       const updated = await db
         .update(weatherAlerts)
         .set(updates)
@@ -314,6 +326,10 @@ export async function PATCH(req: NextRequest) {
       }
       if (body.areaSqKm !== undefined && Number.isFinite(Number(body.areaSqKm))) {
         updates.areaSqKm = Math.max(100, Number(body.areaSqKm));
+      }
+
+      if (Object.keys(updates).length === 0) {
+        return NextResponse.json({ error: 'At least one valid region field is required.' }, { status: 400 });
       }
 
       const updated = await db

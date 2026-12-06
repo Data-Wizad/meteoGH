@@ -1,11 +1,18 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { extractClientIp } from '@/lib/security/sanitize.ts';
+import { checkRateLimit } from '@/lib/weather/cache.ts';
 import { getGhanaRegionsGeoJson } from '@/lib/weather/ghana-data.ts';
 import {
   getNationalSynopSnapshot,
   getWeatherAlertsBundle,
 } from '@/lib/weather/providers/index.ts';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const ip = extractClientIp(req.headers);
+  if (!checkRateLimit(`map-layers:${ip}`, 300, 60).allowed) {
+    return NextResponse.json({ error: 'Rate limit exceeded. Please try again shortly.' }, { status: 429 });
+  }
+
   try {
     const snapshot = await getNationalSynopSnapshot();
     const alertsBundle = await getWeatherAlertsBundle(snapshot);

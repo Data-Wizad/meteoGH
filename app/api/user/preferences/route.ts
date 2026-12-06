@@ -2,6 +2,8 @@ import { and, eq } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyBearerToken } from '@/lib/firebase-admin.ts';
 import { requireAdminResponse } from '@/lib/security/mfa-server.ts';
+import { extractClientIp, validateCoordinates } from '@/lib/security/sanitize.ts';
+import { checkRateLimit } from '@/lib/weather/cache.ts';
 import { db, isSqlConfigured } from '@/src/db/index.ts';
 import { favoriteStations, savedLocations, users } from '@/src/db/schema.ts';
 import { getOrCreateUser, getUserPreferences, sanitizeUserProfile } from '@/src/db/users.ts';
@@ -16,7 +18,12 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    await getOrCreateUser(decoded.uid, decoded.email || `${decoded.uid}@user.local`, decoded.name);
+    await getOrCreateUser(
+      decoded.uid,
+      decoded.email || `${decoded.uid}@user.local`,
+      decoded.name,
+      decoded.email_verified === true
+    );
     const prefs = await getUserPreferences(decoded.uid);
     return NextResponse.json(prefs);
   } catch (error) {
@@ -34,11 +41,17 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
   }
 
+  const ip = extractClientIp(req.headers);
+  if (!checkRateLimit(`prefs:${decoded.uid}:${ip}`, 60, 60).allowed) {
+    return NextResponse.json({ error: 'Rate limit exceeded.' }, { status: 429 });
+  }
+
   try {
     const user = await getOrCreateUser(
       decoded.uid,
       decoded.email || `${decoded.uid}@user.local`,
-      decoded.name
+      decoded.name,
+      decoded.email_verified === true
     );
     const adminDenied = requireAdminResponse(user, decoded);
     if (adminDenied) return adminDenied;
@@ -68,11 +81,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
   }
 
+  const ip = extractClientIp(req.headers);
+  if (!checkRateLimit(`prefs:${decoded.uid}:${ip}`, 60, 60).allowed) {
+    return NextResponse.json({ error: 'Rate limit exceeded.' }, { status: 429 });
+  }
+
   try {
     const user = await getOrCreateUser(
       decoded.uid,
       decoded.email || `${decoded.uid}@user.local`,
-      decoded.name
+      decoded.name,
+      decoded.email_verified === true
     );
     const adminDenied = requireAdminResponse(user, decoded);
     if (adminDenied) return adminDenied;
@@ -88,11 +107,13 @@ export async function POST(req: NextRequest) {
     };
 
     if (body.action === 'save_location') {
+      const lat = Number(body.latitude);
+      const lon = Number(body.longitude);
+      const coordCheck = validateCoordinates(lat, lon);
       if (
-        !body.name ||
-        !body.regionName ||
-        !Number.isFinite(body.latitude) ||
-        !Number.isFinite(body.longitude)
+        !body.name?.trim() ||
+        !body.regionName?.trim() ||
+        !coordCheck.valid
       ) {
         return NextResponse.json({ error: 'Invalid location payload.' }, { status: 400 });
       }
@@ -100,19 +121,21 @@ export async function POST(req: NextRequest) {
         .insert(savedLocations)
         .values({
           userId: user.id,
-          name: body.name.slice(0, 100),
-          regionName: body.regionName.slice(0, 100),
-          latitude: Number(body.latitude),
-          longitude: Number(body.longitude),
-          nearestWigosId: body.nearestWigosId ?? null,
+          name: body.name.trim().slice(0, 100),
+          regionName: body.regionName.trim().slice(0, 100),
+          latitude: lat,
+          longitude: lon,
+          nearestWigosId: body.nearestWigosId ? String(body.nearestWigosId).trim().slice(0, 64) : null,
         })
         .returning();
       return NextResponse.json({ savedLocation: inserted[0] }, { status: 201 });
     }
 
     if (body.action === 'toggle_favorite_station') {
-      if (!body.wigosId || !body.stationName) {
-        return NextResponse.json({ error: 'wigosId and stationName required.' }, { status: 400 });
+      const wigosId = typeof body.wigosId === 'string' ? body.wigosId.trim() : '';
+      const stationName = typeof body.stationName === 'string' ? body.stationName.trim() : '';
+      if (!wigosId || wigosId.length > 64 || !stationName) {
+        return NextResponse.json({ error: 'Valid wigosId and stationName required.' }, { status: 400 });
       }
       const existing = await db
         .select()
@@ -120,7 +143,7 @@ export async function POST(req: NextRequest) {
         .where(
           and(
             eq(favoriteStations.userId, user.id),
-            eq(favoriteStations.wigosId, body.wigosId)
+            eq(favoriteStations.wigosId, wigosId)
           )
         )
         .limit(1);
@@ -134,8 +157,8 @@ export async function POST(req: NextRequest) {
         .insert(favoriteStations)
         .values({
           userId: user.id,
-          wigosId: body.wigosId,
-          stationName: body.stationName.slice(0, 100),
+          wigosId,
+          stationName: stationName.slice(0, 100),
         })
         .returning();
       return NextResponse.json({ favorited: true, favoriteStation: inserted[0] }, { status: 201 });
@@ -161,13 +184,14 @@ export async function DELETE(req: NextRequest) {
     const user = await getOrCreateUser(
       decoded.uid,
       decoded.email || `${decoded.uid}@user.local`,
-      decoded.name
+      decoded.name,
+      decoded.email_verified === true
     );
     const adminDenied = requireAdminResponse(user, decoded);
     if (adminDenied) return adminDenied;
     const { searchParams } = new URL(req.url);
     const locationId = Number(searchParams.get('locationId'));
-    if (!Number.isFinite(locationId)) {
+    if (!Number.isInteger(locationId) || locationId <= 0) {
       return NextResponse.json({ error: 'Invalid locationId.' }, { status: 400 });
     }
     await db

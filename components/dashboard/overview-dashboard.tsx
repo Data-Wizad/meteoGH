@@ -64,7 +64,7 @@ interface CurrentBundleResponse {
   daily: DailyForecastPoint[];
   airQuality?: AirQualitySummary | null;
   providers: ProviderStatus[];
-  activeSupplementaryProvider?: 'open-meteo' | 'met-no' | 'wttr';
+  activeSupplementaryProvider?: 'open-meteo' | 'met-no' | 'wttr' | '7timer' | 'openweathermap';
 }
 
 export function OverviewDashboard() {
@@ -435,6 +435,10 @@ export function OverviewDashboard() {
                   ? 'MET Norway Locationforecast 2.0 (ECMWF) forecast'
                   : weatherBundle?.activeSupplementaryProvider === 'wttr'
                   ? 'Wttr.in 3-hourly global forecast'
+                  : weatherBundle?.activeSupplementaryProvider === '7timer'
+                  ? '7Timer! NOAA/GFS 3-hourly civil forecast'
+                  : weatherBundle?.activeSupplementaryProvider === 'openweathermap'
+                  ? 'OpenWeatherMap 3-hourly forecast'
                   : 'Open-Meteo hourly numerical forecast'}{' '}
                 for {activeLocation.name} (Africa/Accra GMT)
               </p>
@@ -634,7 +638,7 @@ export function OverviewDashboard() {
 
       {/* Modular Data Provider Status */}
       {weatherBundle?.providers && weatherBundle.providers.length > 0 && (
-        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           {weatherBundle.providers.map((p) => {
             const aq = weatherBundle.airQuality;
             return (
@@ -662,6 +666,10 @@ export function OverviewDashboard() {
                     ? 'Public ECMWF/MET Norway global forecast (key-free)'
                     : p.providerKey === 'wttr_in'
                     ? 'Public 3-day global forecast & astronomy feed (key-free)'
+                    : p.providerKey === 'seventimer_gfs'
+                    ? 'Public NOAA/GFS 8-day civil forecast (key-free)'
+                    : p.providerKey === 'openweathermap'
+                    ? 'Optional keyed current & 5-day forecast'
                     : p.providerKey === 'open_meteo_air_quality'
                     ? aq
                       ? `${aq.aqiLabel} · Dust ${aq.dustUgM3 ?? 0} μg/m³ · PM2.5 ${aq.pm25 ?? '—'}`

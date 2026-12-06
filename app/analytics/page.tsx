@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { BarChart3, Download } from 'lucide-react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { AlertTriangle, BarChart3, Download, RefreshCw } from 'lucide-react';
 import { useWeatherApp } from '@/components/providers/app-providers.tsx';
 import { Button, Card, SelectField } from '@/components/ui/primitives.tsx';
 import {
@@ -13,9 +13,12 @@ import {
   SevenDayComparisonChart,
   WindAndPressureChart,
 } from '@/components/charts/weather-charts.tsx';
+import { sanitizeDownloadFilename } from '@/lib/security/sanitize.ts';
 import { GHANA_16_REGIONS, GMET_WIS2_CATALOG_FALLBACK } from '@/lib/weather/ghana-data.ts';
 import { downloadCsvFile } from '@/lib/weather/download.ts';
+import { buildRegionalComparisonView } from '@/lib/weather/regional-comparison.ts';
 import type {
+  CurrentConditions,
   DailyForecastPoint,
   HourlyForecastPoint,
   WeatherObservation,
@@ -24,6 +27,7 @@ import type {
 interface AnalyticsResponse {
   locationName: string;
   regionName: string;
+  currentConditions?: CurrentConditions;
   hourlyForecast: HourlyForecastPoint[];
   dailyForecast: DailyForecastPoint[];
   regionalSummaries: Array<{
@@ -32,6 +36,8 @@ interface AnalyticsResponse {
     avgHumidityPct: number | null;
     totalPrecipMm: number | null;
     maxWindMs: number | null;
+    reportingCount?: number;
+    stationCount?: number;
   }>;
   stationObservations: WeatherObservation[];
   selectedStationHistory: WeatherObservation[];
@@ -47,13 +53,14 @@ export default function WeatherAnalyticsPage() {
   >('temperature');
   const [intervalHours, setIntervalHours] = useState<number>(24);
 
-  const { data, isLoading } = useQuery<AnalyticsResponse>({
+  const { data, isLoading, isFetching, isError, error, refetch } = useQuery<AnalyticsResponse>({
     queryKey: [
       'analytics-suite',
       activeLocation.latitude,
       activeLocation.longitude,
       selectedWigos,
     ],
+    placeholderData: keepPreviousData,
     queryFn: async () => {
       const params = new URLSearchParams({
         lat: String(activeLocation.latitude),
@@ -67,11 +74,31 @@ export default function WeatherAnalyticsPage() {
     },
   });
 
-  const filteredRegions = useMemo(() => {
-    const list = data?.regionalSummaries ?? [];
-    if (selectedRegion === 'all') return list;
-    return list.filter((r) => r.regionName === selectedRegion);
-  }, [data?.regionalSummaries, selectedRegion]);
+  const stationObservations = data?.stationObservations;
+  const selectedStationObs = useMemo(() => {
+    if (selectedWigos === 'auto' || !stationObservations) return null;
+    return stationObservations.find((o) => o.wigosId === selectedWigos) ?? null;
+  }, [stationObservations, selectedWigos]);
+
+  const regionalComparison = useMemo(
+    () =>
+      buildRegionalComparisonView({
+        regionalSummaries: data?.regionalSummaries ?? [],
+        selectedRegion,
+        metric: regionalMetric,
+        unitSystem,
+        currentConditions: data?.currentConditions,
+        selectedStationObs,
+      }),
+    [
+      data?.currentConditions,
+      data?.regionalSummaries,
+      regionalMetric,
+      selectedRegion,
+      selectedStationObs,
+      unitSystem,
+    ]
+  );
 
   const slicedHourly = useMemo(
     () => (data?.hourlyForecast ?? []).slice(0, intervalHours),
@@ -81,7 +108,9 @@ export default function WeatherAnalyticsPage() {
   const handleExportCsv = () => {
     if (!data) return;
     downloadCsvFile(
-      `meteogh-analytics-${activeLocation.name.toLowerCase().replace(/\s+/g, '-')}.csv`,
+      sanitizeDownloadFilename(
+        `meteogh-analytics-${activeLocation.name.toLowerCase().replace(/\s+/g, '-')}.csv`
+      ),
       slicedHourly.map((h) => ({ ...h }))
     );
   };
@@ -116,6 +145,14 @@ export default function WeatherAnalyticsPage() {
               onChange={(e) => {
                 const val = e.target.value;
                 setSelectedRegion(val);
+                if (val !== 'all' && selectedWigos !== 'auto') {
+                  const currentStn = GMET_WIS2_CATALOG_FALLBACK.find(
+                    (s) => s.wigosId === selectedWigos
+                  );
+                  if (currentStn && currentStn.regionName !== val) {
+                    setSelectedWigos('auto');
+                  }
+                }
                 const reg = GHANA_16_REGIONS.find((r) => r.name === val);
                 if (reg) {
                   setActiveLocation({
@@ -143,7 +180,22 @@ export default function WeatherAnalyticsPage() {
             <SelectField
               aria-label="Filter analytics by weather station"
               value={selectedWigos}
-              onChange={(e) => setSelectedWigos(e.target.value)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSelectedWigos(val);
+                if (val !== 'auto') {
+                  const stn = GMET_WIS2_CATALOG_FALLBACK.find((s) => s.wigosId === val);
+                  if (stn) {
+                    setActiveLocation({
+                      name: stn.name,
+                      regionName: stn.regionName,
+                      latitude: stn.latitude,
+                      longitude: stn.longitude,
+                      source: 'search',
+                    });
+                  }
+                }
+              }}
               className="w-full"
             >
               <option value="auto">Nearest Suitable Station (Auto)</option>
@@ -194,12 +246,23 @@ export default function WeatherAnalyticsPage() {
         </div>
       </Card>
 
-      {isLoading ? (
+      {isLoading && !data ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           {Array.from({ length: 4 }).map((_, i) => (
             <Card key={i} className="h-80 animate-pulse p-6" />
           ))}
         </div>
+      ) : isError ? (
+        <Card className="flex flex-col items-center justify-center gap-3 p-10 text-center">
+          <AlertTriangle className="h-6 w-6 text-rose-500" />
+          <p className="text-sm text-rose-700 dark:text-rose-300">
+            {error instanceof Error ? error.message : 'Unable to load meteorological analytics.'}
+          </p>
+          <Button variant="outline" size="sm" onClick={() => refetch()}>
+            <RefreshCw className="h-3.5 w-3.5" />
+            Retry Analytics
+          </Button>
+        </Card>
       ) : (
         <>
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -236,22 +299,83 @@ export default function WeatherAnalyticsPage() {
             </Card>
           </div>
 
-          <Card className="p-6">
-            <div className="mb-4 flex items-center justify-between">
+          <Card className="p-6 space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="font-display text-base font-semibold">
-                  Regional Comparison Across Ghana (GMet SYNOP Network)
+                  Regional Comparison Across Ghana{' '}
+                  {selectedRegion === 'all'
+                    ? '(GMet SYNOP Network)'
+                    : `· ${selectedRegion}`}
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Measured station aggregates across reporting administrative regions
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {selectedRegion === 'all'
+                    ? 'Measured station aggregates across reporting administrative regions'
+                    : regionalComparison.isShowingModelFallback
+                    ? 'Latest SYNOP packet lacked this metric — showing Open-Meteo model value alongside national SYNOP average'
+                    : 'Selected region SYNOP aggregate compared with national reporting average'}
                 </p>
               </div>
-              <BarChart3 className="h-4 w-4 text-sky-600" />
+              <div className="flex items-center gap-2">
+                {isFetching && (
+                  <span className="text-xs font-medium text-sky-600 dark:text-sky-400">
+                    Updating...
+                  </span>
+                )}
+                {selectedRegion !== 'all' && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSelectedRegion('all')}
+                  >
+                    Show All 16 Regions
+                  </Button>
+                )}
+                <BarChart3 className="h-4 w-4 text-sky-600" />
+              </div>
             </div>
+
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              {regionalComparison.metricSnapshots.map((snap) => {
+                const isActive = regionalMetric === snap.key;
+                return (
+                  <button
+                    key={snap.key}
+                    type="button"
+                    onClick={() => setRegionalMetric(snap.key)}
+                    className={`rounded-lg border p-3 text-left transition-colors ${
+                      isActive
+                        ? 'border-sky-600 bg-sky-50/70 dark:border-sky-500 dark:bg-sky-950/30'
+                        : 'border-slate-200 bg-slate-50/60 hover:bg-slate-100/70 dark:border-slate-800 dark:bg-slate-900/60 dark:hover:bg-slate-800/70'
+                    }`}
+                  >
+                    <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      {snap.label}
+                    </div>
+                    <div className="mt-1 font-mono text-lg font-bold tabular-nums text-slate-900 dark:text-white">
+                      {snap.formattedValue}
+                    </div>
+                    <div
+                      className={`mt-0.5 text-[11px] ${
+                        snap.isSynop
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-sky-700 dark:text-sky-400'
+                      }`}
+                    >
+                      {snap.sourceLabel}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
             <RegionalComparisonBarChart
-              regions={filteredRegions}
+              bars={regionalComparison.bars}
               metric={regionalMetric}
               unitSystem={unitSystem}
+              onResetFilter={
+                selectedRegion !== 'all' ? () => setSelectedRegion('all') : undefined
+              }
             />
           </Card>
 

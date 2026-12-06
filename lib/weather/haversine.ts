@@ -1,3 +1,4 @@
+import { neutralizeCsvFormula } from '../security/sanitize.ts';
 import type {
   FreshnessStatus,
   NearestStationResult,
@@ -352,16 +353,18 @@ export function formatPrecipitationMm(mm: number | null | undefined, unit: UnitS
 export function convertRecordsToCsv(rows: Record<string, unknown>[]): string {
   if (!rows.length) return '';
   const headers = Object.keys(rows[0]);
-  const escapeCell = (val: unknown): string => {
+  const escapeCell = (val: unknown, isHeader = false): string => {
     if (val === null || val === undefined) return '';
-    const str = String(val);
-    if (/[",\n\r]/.test(str)) {
-      return `"${str.replace(/"/g, '""')}"`;
+    const rawStr = String(val);
+    const safeStr =
+      !isHeader && typeof val === 'string' ? neutralizeCsvFormula(rawStr) : rawStr;
+    if (/[",\n\r]/.test(safeStr)) {
+      return `"${safeStr.replace(/"/g, '""')}"`;
     }
-    return str;
+    return safeStr;
   };
   const lines = [
-    headers.join(','),
+    headers.map((h) => escapeCell(h, true)).join(','),
     ...rows.map((row) => headers.map((h) => escapeCell(row[h])).join(',')),
   ];
   return lines.join('\n');

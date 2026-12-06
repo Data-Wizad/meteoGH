@@ -1,3 +1,4 @@
+import { sanitizeDownloadFilename } from '../security/sanitize.ts';
 import { convertRecordsToCsv } from './haversine.ts';
 
 export function downloadCsvFile(filename: string, rows: Record<string, unknown>[]) {
@@ -7,7 +8,7 @@ export function downloadCsvFile(filename: string, rows: Record<string, unknown>[
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = filename;
+  link.download = sanitizeDownloadFilename(filename, 'meteogh-export.csv');
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

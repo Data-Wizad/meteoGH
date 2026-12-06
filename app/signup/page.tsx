@@ -26,12 +26,11 @@ function SignupPageContent() {
   const searchParams = useSearchParams();
   const nextPath = sanitizeSafeRedirectPath(searchParams.get('next'), '/');
 
-  const { user, signInWithGoogle, setUserProfile, getIdToken } = useWeatherApp();
+  const { user, signInWithGoogle, setActiveLocation } = useWeatherApp();
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [organization, setOrganization] = useState('');
-  const [jobTitle, setJobTitle] = useState('');
   const [primaryRegion, setPrimaryRegion] = useState(GHANA_16_REGIONS[0].name);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -49,18 +48,31 @@ function SignupPageContent() {
   const handleCreateAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    if (!email.trim() || !fullName.trim()) {
+    const trimmedName = fullName.trim();
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !trimmedName) {
       setErrorMsg('Full name and email address are required.');
       return;
     }
 
     setSubmitting(true);
     try {
-      // Create account via Google sign-in fallback or direct guest profile synchronization
+      const selectedRegionMeta = GHANA_16_REGIONS.find((r) => r.name === primaryRegion);
+      if (selectedRegionMeta) {
+        setActiveLocation({
+          name: selectedRegionMeta.capital,
+          regionName: selectedRegionMeta.name,
+          latitude: selectedRegionMeta.centroidLat,
+          longitude: selectedRegionMeta.centroidLon,
+          source: 'search',
+        });
+      }
       await signInWithGoogle();
-      toast.success('Account created successfully');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to create account.');
+      const message = err instanceof Error ? err.message : 'Failed to create account.';
+      setErrorMsg(message);
+      toast.error(message);
+    } finally {
       setSubmitting(false);
     }
   };

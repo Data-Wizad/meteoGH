@@ -186,3 +186,14 @@ test('convertRecordsToCsv escapes commas and quotes properly', () => {
     'station,tempC\n"Accra, Kotoka",29.5\n"Kumasi ""Main""",27.1'
   );
 });
+
+test('convertRecordsToCsv neutralizes spreadsheet formulas while preserving negative numeric coordinates', () => {
+  const csv = convertRecordsToCsv([
+    { station: '=HYPERLINK("http://evil")', lat: 5.6037, lon: -0.187, note: '+cmd' },
+    { station: '@malicious', lat: 9.4, lon: -0.84, note: '\t=1+1' },
+  ]);
+  assert.equal(
+    csv,
+    'station,lat,lon,note\n"\'=HYPERLINK(""http://evil"")",5.6037,-0.187,\'+cmd\n\'@malicious,9.4,-0.84,\'\t=1+1'
+  );
+});

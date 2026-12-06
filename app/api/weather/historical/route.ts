@@ -1,15 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { extractClientIp, validateCoordinates, validateDateRange } from '@/lib/security/sanitize.ts';
+import { checkRateLimit } from '@/lib/weather/cache.ts';
 import { resolveRegionFromCoordinates } from '@/lib/weather/ghana-data.ts';
 import { fetchOpenMeteoHistorical } from '@/lib/weather/providers/index.ts';
 import { getStoredObservationsHistory } from '@/src/db/spatial.ts';
 import type { HistoricalWeatherRecord } from '@/lib/weather/types.ts';
 
 export async function GET(req: NextRequest) {
+  const ip = extractClientIp(req.headers);
+  if (!checkRateLimit(`historical:${ip}`, 300, 60).allowed) {
+    return NextResponse.json({ error: 'Rate limit exceeded. Retry shortly.' }, { status: 429 });
+  }
+
   const { searchParams } = new URL(req.url);
   const lat = Number(searchParams.get('lat') ?? 5.6037);
   const lon = Number(searchParams.get('lon') ?? -0.187);
   const locationName = (searchParams.get('name') || 'Accra').slice(0, 100);
-  const wigosId = searchParams.get('wigosId') || undefined;
+  const wigosId = searchParams.get('wigosId')?.slice(0, 64) || undefined;
 
   const today = new Date();
   const defaultEnd = new Date(today.getTime() - 2 * 86400000).toISOString().slice(0, 10);
@@ -18,8 +25,14 @@ export async function GET(req: NextRequest) {
   const startDate = searchParams.get('startDate') || defaultStart;
   const endDate = searchParams.get('endDate') || defaultEnd;
 
-  if (!Number.isFinite(lat) || !Number.isFinite(lon) || !/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
-    return NextResponse.json({ error: 'Invalid historical query parameters.' }, { status: 400 });
+  const coordCheck = validateCoordinates(lat, lon);
+  if (!coordCheck.valid) {
+    return NextResponse.json({ error: coordCheck.error }, { status: 400 });
+  }
+
+  const dateCheck = validateDateRange(startDate, endDate, 730);
+  if (!dateCheck.valid) {
+    return NextResponse.json({ error: dateCheck.error }, { status: 400 });
   }
 
   try {

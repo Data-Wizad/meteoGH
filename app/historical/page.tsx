@@ -2,10 +2,11 @@
 
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download, History } from 'lucide-react';
+import { AlertTriangle, Download, History, RefreshCw } from 'lucide-react';
 import { useWeatherApp } from '@/components/providers/app-providers.tsx';
 import { Button, Card, Input, SelectField } from '@/components/ui/primitives.tsx';
 import { HistoricalClimateChart } from '@/components/charts/weather-charts.tsx';
+import { sanitizeDownloadFilename, validateDateRange } from '@/lib/security/sanitize.ts';
 import { GHANA_CITIES_AND_TOWNS } from '@/lib/weather/ghana-data.ts';
 import { downloadCsvFile } from '@/lib/weather/download.ts';
 import { formatPrecipitationMm, formatTempValue } from '@/lib/weather/haversine.ts';
@@ -32,6 +33,11 @@ export default function HistoricalExplorerPage() {
   );
   const [datasetFilter, setDatasetFilter] = useState<'reanalysis' | 'measured'>('reanalysis');
 
+  const dateValidation = useMemo(
+    () => validateDateRange(startDate, endDate, 730),
+    [startDate, endDate]
+  );
+
   const targetCoords = useMemo(() => {
     if (selectedCityId === 'active') {
       return {
@@ -46,8 +52,9 @@ export default function HistoricalExplorerPage() {
       : { lat: activeLocation.latitude, lon: activeLocation.longitude, name: activeLocation.name };
   }, [activeLocation, selectedCityId]);
 
-  const { data, isLoading } = useQuery<HistoricalResponse>({
+  const { data, isLoading, isError, error, refetch } = useQuery<HistoricalResponse>({
     queryKey: ['historical-weather', targetCoords.lat, targetCoords.lon, startDate, endDate],
+    enabled: dateValidation.valid,
     queryFn: async () => {
       const params = new URLSearchParams({
         lat: String(targetCoords.lat),
@@ -57,7 +64,10 @@ export default function HistoricalExplorerPage() {
         endDate,
       });
       const res = await fetch(`/api/weather/historical?${params.toString()}`);
-      if (!res.ok) throw new Error('Failed to load historical records');
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(body.error || 'Failed to load historical records');
+      }
       return res.json();
     },
   });
@@ -96,8 +106,11 @@ export default function HistoricalExplorerPage() {
   }, [data?.reanalysisRecords]);
 
   const handleExportCsv = () => {
+    const filename = sanitizeDownloadFilename(
+      `meteogh-historical-${targetCoords.name.toLowerCase()}-${startDate}-to-${endDate}.csv`
+    );
     downloadCsvFile(
-      `meteogh-historical-${targetCoords.name.toLowerCase()}-${startDate}-to-${endDate}.csv`,
+      filename,
       activeRecords.map((r) => ({ ...r }))
     );
     logUsageActivity(
@@ -179,6 +192,13 @@ export default function HistoricalExplorerPage() {
             </SelectField>
           </div>
         </div>
+
+        {!dateValidation.valid && (
+          <div className="mt-3 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{dateValidation.error}</span>
+          </div>
+        )}
       </Card>
 
       {/* Historical Chart */}
@@ -197,8 +217,23 @@ export default function HistoricalExplorerPage() {
           <History className="h-4 w-4 text-sky-600" />
         </div>
 
-        {isLoading ? (
+        {!dateValidation.valid ? (
+          <div className="flex h-64 items-center justify-center text-sm text-amber-700 dark:text-amber-300">
+            {dateValidation.error}
+          </div>
+        ) : isLoading ? (
           <div className="h-72 animate-pulse rounded-lg bg-slate-100 dark:bg-slate-800" />
+        ) : isError ? (
+          <div className="flex h-64 flex-col items-center justify-center gap-3 text-center">
+            <AlertTriangle className="h-6 w-6 text-rose-500" />
+            <p className="text-sm text-rose-700 dark:text-rose-300">
+              {error instanceof Error ? error.message : 'Unable to load historical weather data.'}
+            </p>
+            <Button variant="outline" size="sm" onClick={() => refetch()}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              Retry Query
+            </Button>
+          </div>
         ) : activeRecords.length > 0 ? (
           <HistoricalClimateChart records={activeRecords} unitSystem={unitSystem} />
         ) : (

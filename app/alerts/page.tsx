@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Info, Lock, LogIn, Plus, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Info, Lock, LogIn, Plus, RefreshCw, ShieldAlert } from 'lucide-react';
 import { toast } from 'sonner';
 import { useWeatherApp } from '@/components/providers/app-providers.tsx';
 import { Button, Card, Input, SelectField } from '@/components/ui/primitives.tsx';
@@ -30,7 +30,7 @@ export default function WeatherAlertsPage() {
   const [recommendedAction, setRecommendedAction] = useState('');
   const [validHours, setValidHours] = useState('24');
 
-  const { data, isLoading } = useQuery<AlertsResponse>({
+  const { data, isLoading, isError, error, refetch } = useQuery<AlertsResponse>({
     queryKey: ['weather-alerts'],
     queryFn: async () => {
       const res = await fetch('/api/weather/alerts');
@@ -141,6 +141,21 @@ export default function WeatherAlertsPage() {
           )}
         </div>
       </div>
+
+      {isError && (
+        <Card className="flex flex-wrap items-center justify-between gap-3 border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+            <span>
+              {error instanceof Error ? error.message : 'Unable to retrieve weather alerts right now.'}
+            </span>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => refetch()}>
+            <RefreshCw className="h-3.5 w-3.5" />
+            Retry Alerts
+          </Button>
+        </Card>
+      )}
 
       {/* Authenticated Administrator Alert / Advisory Form */}
       {showPublishForm && user && isAdmin && (

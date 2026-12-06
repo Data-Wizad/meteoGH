@@ -8,6 +8,8 @@ import {
 } from './open-meteo.ts';
 import { fetchMetNoForecast } from './met-no.ts';
 import { fetchWttrForecast } from './wttr.ts';
+import { fetchSevenTimerForecast } from './seventimer.ts';
+import { fetchOpenWeatherMapForecast } from './openweathermap.ts';
 import { fetchOpenMeteoAirQuality } from './open-meteo-air-quality.ts';
 import {
   GHANA_16_REGIONS,
@@ -198,57 +200,101 @@ export async function getForecastBundle(
   airQuality: AirQualitySummary | null;
   status: ProviderStatus;
   providers: ProviderStatus[];
-  activeSupplementaryProvider: 'open-meteo' | 'met-no' | 'wttr';
+  activeSupplementaryProvider: 'open-meteo' | 'met-no' | 'wttr' | '7timer' | 'openweathermap';
 }> {
   const resolvedRegion = regionName || resolveRegionFromCoordinates(lat, lon);
-  const [openMeteoBundle, metNoBundle, wttrBundle, airQualityBundle] = await Promise.all([
+  const [
+    openMeteoBundle,
+    metNoBundle,
+    wttrBundle,
+    sevenTimerBundle,
+    owmBundle,
+    airQualityBundle,
+  ] = await Promise.all([
     fetchOpenMeteoForecast(lat, lon, locationName, resolvedRegion),
     fetchMetNoForecast(lat, lon, locationName, resolvedRegion),
     fetchWttrForecast(lat, lon, locationName, resolvedRegion),
+    fetchSevenTimerForecast(lat, lon, locationName, resolvedRegion),
+    fetchOpenWeatherMapForecast(lat, lon, locationName, resolvedRegion),
     fetchOpenMeteoAirQuality(lat, lon),
   ]);
 
   const metNoReady = metNoBundle.status.status === 'connected' && metNoBundle.current !== null;
   const wttrReady = wttrBundle.status.status === 'connected' && wttrBundle.current !== null;
+  const sevenTimerReady =
+    sevenTimerBundle.status.status === 'connected' && sevenTimerBundle.current !== null;
+  const owmReady = owmBundle.status.status === 'connected' && owmBundle.current !== null;
   const openMeteoReady = openMeteoBundle.status.status === 'connected';
+  const hasOwmKey = false;
 
-  let activeKey: 'open-meteo' | 'met-no' | 'wttr' = 'open-meteo';
-  if (preferredProvider === 'met-no' && metNoReady) {
+  let activeKey: 'open-meteo' | 'met-no' | 'wttr' | '7timer' | 'openweathermap' = 'open-meteo';
+  if (preferredProvider === 'openweathermap' && owmReady) {
+    activeKey = 'openweathermap';
+  } else if (preferredProvider === 'met-no' && metNoReady) {
     activeKey = 'met-no';
   } else if (preferredProvider === 'wttr' && wttrReady) {
     activeKey = 'wttr';
+  } else if (preferredProvider === '7timer' && sevenTimerReady) {
+    activeKey = '7timer';
   } else if (preferredProvider === 'auto' && !openMeteoReady) {
-    if (metNoReady) activeKey = 'met-no';
+    if (owmReady) activeKey = 'openweathermap';
+    else if (metNoReady) activeKey = 'met-no';
     else if (wttrReady) activeKey = 'wttr';
+    else if (sevenTimerReady) activeKey = '7timer';
   }
 
   const current =
-    activeKey === 'met-no' && metNoBundle.current
+    activeKey === 'openweathermap' && owmBundle.current
+      ? owmBundle.current
+      : activeKey === 'met-no' && metNoBundle.current
       ? metNoBundle.current
       : activeKey === 'wttr' && wttrBundle.current
       ? wttrBundle.current
+      : activeKey === '7timer' && sevenTimerBundle.current
+      ? sevenTimerBundle.current
       : openMeteoBundle.current;
 
   const hourly =
-    activeKey === 'met-no' && metNoBundle.hourly.length > 0
+    activeKey === 'openweathermap' && owmBundle.hourly.length > 0
+      ? owmBundle.hourly
+      : activeKey === 'met-no' && metNoBundle.hourly.length > 0
       ? metNoBundle.hourly
       : activeKey === 'wttr' && wttrBundle.hourly.length > 0
       ? wttrBundle.hourly
+      : activeKey === '7timer' && sevenTimerBundle.hourly.length > 0
+      ? sevenTimerBundle.hourly
       : openMeteoBundle.hourly;
 
   const daily =
-    activeKey === 'met-no' && metNoBundle.daily.length > 0
+    activeKey === 'openweathermap' && owmBundle.daily.length > 0
+      ? owmBundle.daily
+      : activeKey === 'met-no' && metNoBundle.daily.length > 0
       ? metNoBundle.daily
       : activeKey === 'wttr' && wttrBundle.daily.length > 0
       ? wttrBundle.daily
+      : activeKey === '7timer' && sevenTimerBundle.daily.length > 0
+      ? sevenTimerBundle.daily
       : openMeteoBundle.daily;
 
   const status =
-    activeKey === 'met-no'
+    activeKey === 'openweathermap'
+      ? owmBundle.status
+      : activeKey === 'met-no'
       ? metNoBundle.status
       : activeKey === 'wttr'
       ? wttrBundle.status
+      : activeKey === '7timer'
+      ? sevenTimerBundle.status
       : openMeteoBundle.status;
+
+  const providers: ProviderStatus[] = [
+    openMeteoBundle.status,
+    metNoBundle.status,
+    wttrBundle.status,
+    sevenTimerBundle.status,
+    airQualityBundle.status,
+    ...(hasOwmKey || preferredProvider === 'openweathermap' ? [owmBundle.status] : []),
+  ];
 
   return {
     current,
@@ -256,12 +302,7 @@ export async function getForecastBundle(
     daily,
     airQuality: airQualityBundle.airQuality,
     status,
-    providers: [
-      openMeteoBundle.status,
-      metNoBundle.status,
-      wttrBundle.status,
-      airQualityBundle.status,
-    ],
+    providers,
     activeSupplementaryProvider: activeKey,
   };
 }
@@ -280,7 +321,7 @@ export async function getLocationWeatherBundle(
   daily: DailyForecastPoint[];
   airQuality: AirQualitySummary | null;
   providers: ProviderStatus[];
-  activeSupplementaryProvider: 'open-meteo' | 'met-no' | 'wttr';
+  activeSupplementaryProvider: 'open-meteo' | 'met-no' | 'wttr' | '7timer' | 'openweathermap';
 }> {
   const regionName = resolveRegionFromCoordinates(lat, lon);
   const resolvedName = locationName || `${regionName} (${lat.toFixed(2)}, ${lon.toFixed(2)})`;
@@ -514,5 +555,7 @@ export {
   fetchOpenMeteoHistorical,
   fetchMetNoForecast,
   fetchWttrForecast,
+  fetchSevenTimerForecast,
+  fetchOpenWeatherMapForecast,
   fetchOpenMeteoAirQuality,
 };

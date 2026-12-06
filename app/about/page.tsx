@@ -1,4 +1,5 @@
 import React from 'react';
+import { SystemHealthPanel } from '@/components/system/system-health-panel.tsx';
 import { Card } from '@/components/ui/primitives.tsx';
 
 export default function AboutMethodologyPage() {
@@ -29,7 +30,7 @@ export default function AboutMethodologyPage() {
               Primary Source: GMet WIS 2.0 OGC API (Official SYNOP)
             </div>
             <p className="mt-1 text-slate-600 dark:text-slate-400">
-              Connected to <span className="font-mono">https://wis2.meteo.gov.gh/oapi</span>{' '}
+              Connected to <span className="font-mono break-all">https://wis2.meteo.gov.gh/oapi</span>{' '}
               retrieving WMO WIGOS station metadata and surface-based SYNOP telemetry (air
               temperature, relative humidity, station pressure, wind speed/direction, and
               precipitation).
@@ -50,7 +51,7 @@ export default function AboutMethodologyPage() {
               Supplementary Source: MET Norway Locationforecast 2.0
             </div>
             <p className="mt-1 text-slate-600 dark:text-slate-400">
-              Live key-free public API (<span className="font-mono">https://api.met.no/weatherapi/locationforecast/2.0</span>)
+              Live key-free public API (<span className="font-mono break-all">https://api.met.no/weatherapi/locationforecast/2.0</span>)
               providing global hourly and 9-day ECMWF-backed forecasts.
             </p>
           </div>
@@ -59,7 +60,7 @@ export default function AboutMethodologyPage() {
               Supplementary Source: Wttr.in Global Weather JSON
             </div>
             <p className="mt-1 text-slate-600 dark:text-slate-400">
-              Live key-free public API (<span className="font-mono">https://wttr.in</span>)
+              Live key-free public API (<span className="font-mono break-all">https://wttr.in</span>)
               providing coordinate-level current weather, 3-hourly rain probability, UV index,
               visibility, and astronomy sunrise/sunset metadata.
             </p>
@@ -69,9 +70,28 @@ export default function AboutMethodologyPage() {
               Atmospheric Source: Open-Meteo Air Quality & Harmattan Dust
             </div>
             <p className="mt-1 text-slate-600 dark:text-slate-400">
-              Live key-free CAMS feed (<span className="font-mono">https://air-quality-api.open-meteo.com/v1/air-quality</span>)
+              Live key-free CAMS feed (<span className="font-mono break-all">https://air-quality-api.open-meteo.com/v1/air-quality</span>)
               tracking PM2.5, PM10, Sahara/Harmattan mineral dust concentration (μg/m³), and
               European Air Quality Index across Ghana.
+            </p>
+          </div>
+          <div className="rounded-lg border border-slate-200 p-4 text-xs dark:border-slate-800">
+            <div className="font-semibold text-slate-900 dark:text-white">
+              Supplementary Source: 7Timer! NOAA/GFS Civil Forecast
+            </div>
+            <p className="mt-1 text-slate-600 dark:text-slate-400">
+              Live key-free NOAA GFS public API (<span className="font-mono break-all">https://www.7timer.info/bin/api.pl</span>)
+              delivering 3-hourly temperature, wind, cloud cover, and precipitation projections out
+              to 8 days without API keys.
+            </p>
+          </div>
+          <div className="rounded-lg border border-slate-200 p-4 text-xs dark:border-slate-800">
+            <div className="font-semibold text-slate-900 dark:text-white">
+              Climate Source: Open-Meteo CMIP6 Climate & Ensemble APIs
+            </div>
+            <p className="mt-1 text-slate-600 dark:text-slate-400">
+              Live key-free climate projection endpoints (<span className="font-mono break-all">https://climate-api.open-meteo.com/v1/climate</span>)
+              supporting multi-decadal SSP warming and precipitation modeling across Ghana&apos;s 16 regions.
             </p>
           </div>
         </div>
@@ -155,10 +175,17 @@ d = R × c`}
                 <td className="py-2 pr-4">GET (SSE)</td>
                 <td className="py-2 font-sans">Server-Sent Events feed for real-time telemetry sync</td>
               </tr>
+              <tr>
+                <td className="py-2 pr-4">/api/health</td>
+                <td className="py-2 pr-4">GET</td>
+                <td className="py-2 font-sans">Live database latency, PostGIS status, provider readiness, and security diagnostics</td>
+              </tr>
             </tbody>
           </table>
         </div>
       </Card>
+
+      <SystemHealthPanel />
     </div>
   );
 }

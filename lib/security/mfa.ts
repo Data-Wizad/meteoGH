@@ -9,7 +9,6 @@ declare global {
 
 function getServerKeyMaterial(): Buffer {
   const envSecret =
-    process.env.MFA_ENCRYPTION_KEY?.trim() ||
     process.env.SQL_PASSWORD?.trim() ||
     process.env.SQL_ADMIN_PASSWORD?.trim();
 

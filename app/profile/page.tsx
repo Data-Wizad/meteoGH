@@ -40,6 +40,8 @@ import {
   resolveProfileTier,
   type ProfileTierId,
 } from '@/lib/security/usage-profile.ts';
+import { sanitizeDownloadFilename } from '@/lib/security/sanitize.ts';
+import { downloadCsvFile } from '@/lib/weather/download.ts';
 import { GHANA_16_REGIONS, GMET_WIS2_CATALOG_FALLBACK } from '@/lib/weather/ghana-data.ts';
 
 interface UsageAnalyticsPayload {
@@ -218,7 +220,9 @@ export default function UsageProfileAndMfaPage() {
         json.profile.preferredProvider === 'auto' ||
         json.profile.preferredProvider === 'open-meteo' ||
         json.profile.preferredProvider === 'met-no' ||
-        json.profile.preferredProvider === 'wttr'
+        json.profile.preferredProvider === 'wttr' ||
+        json.profile.preferredProvider === '7timer' ||
+        json.profile.preferredProvider === 'openweathermap'
       ) {
         setSupplementaryProvider(json.profile.preferredProvider);
       }
@@ -704,6 +708,7 @@ export default function UsageProfileAndMfaPage() {
                   <option value="open-meteo">Open-Meteo (ECMWF/GFS)</option>
                   <option value="met-no">MET Norway Locationforecast 2.0</option>
                   <option value="wttr">Wttr.in Global Weather JSON</option>
+                  <option value="7timer">7Timer! (NOAA/GFS Key-Free)</option>
                 </SelectField>
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -1214,10 +1219,34 @@ export default function UsageProfileAndMfaPage() {
           </div>
 
           <Card className="overflow-hidden">
-            <div className="border-b border-slate-200 px-6 py-4 dark:border-slate-800">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-6 py-4 dark:border-slate-800">
               <h2 className="font-display text-base font-semibold">
                 Recent Usage & Security Audit Log
               </h2>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!analytics?.recentEvents.length}
+                onClick={() => {
+                  const rows = (analytics?.recentEvents ?? []).map((ev) => ({
+                    timestampUtc: ev.createdAt ?? '',
+                    category: ev.category,
+                    eventType: ev.eventType,
+                    regionName: ev.regionName ?? '',
+                    authStatus: ev.mfaVerified ? 'MFA Verified' : 'Standard',
+                    ipAddress: ev.ipAddress ?? '',
+                    detail: ev.detail,
+                  }));
+                  const filename = sanitizeDownloadFilename(
+                    `meteogh-audit-log-${new Date().toISOString().slice(0, 10)}.csv`
+                  );
+                  downloadCsvFile(filename, rows);
+                  toast.success(`Exported ${rows.length} audit events`);
+                }}
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download Audit CSV
+              </Button>
             </div>
             <div className="max-h-[420px] overflow-auto">
               <table className="w-full text-left text-xs">

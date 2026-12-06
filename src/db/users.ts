@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, isNull } from 'drizzle-orm';
 import { isAdminEmail } from '@/lib/security/rbac.ts';
-import { db } from './index.ts';
+import { db, withSqlRetry } from './index.ts';
 import {
   favoriteStations,
   mfaRecoveryCodes,
@@ -66,26 +66,33 @@ export function sanitizeUserProfile(row: UserRow): SafeUserProfile {
   };
 }
 
-export async function getOrCreateUser(uid: string, email: string, displayName?: string | null) {
+export async function getOrCreateUser(
+  uid: string,
+  email: string,
+  displayName?: string | null,
+  emailVerified = false
+) {
   try {
-    const adminByEmail = isAdminEmail(email);
-    const result = await db
-      .insert(users)
-      .values({
-        uid,
-        email,
-        displayName: displayName ?? null,
-        role: adminByEmail ? 'admin' : 'user',
-      })
-      .onConflictDoUpdate({
-        target: users.uid,
-        set: {
+    const adminByEmail = emailVerified && isAdminEmail(email);
+    const result = await withSqlRetry(() =>
+      db
+        .insert(users)
+        .values({
+          uid,
           email,
-          ...(displayName ? { displayName } : {}),
-          ...(adminByEmail ? { role: 'admin' } : {}),
-        },
-      })
-      .returning();
+          displayName: displayName ?? null,
+          role: adminByEmail ? 'admin' : 'user',
+        })
+        .onConflictDoUpdate({
+          target: users.uid,
+          set: {
+            email,
+            ...(displayName ? { displayName } : {}),
+            ...(adminByEmail ? { role: 'admin' } : {}),
+          },
+        })
+        .returning()
+    );
 
     return result[0];
   } catch (error) {
@@ -101,14 +108,18 @@ export async function listSanitizedUsersForAdmin(): Promise<SafeUserProfile[]> {
 
 export async function getUserPreferences(uid: string) {
   try {
-    const userRows = await db.select().from(users).where(eq(users.uid, uid)).limit(1);
+    const userRows = await withSqlRetry(() =>
+      db.select().from(users).where(eq(users.uid, uid)).limit(1)
+    );
     if (!userRows.length) return null;
     const rawUser = userRows[0];
 
-    const [locations, favorites] = await Promise.all([
-      db.select().from(savedLocations).where(eq(savedLocations.userId, rawUser.id)),
-      db.select().from(favoriteStations).where(eq(favoriteStations.userId, rawUser.id)),
-    ]);
+    const [locations, favorites] = await withSqlRetry(() =>
+      Promise.all([
+        db.select().from(savedLocations).where(eq(savedLocations.userId, rawUser.id)),
+        db.select().from(favoriteStations).where(eq(favoriteStations.userId, rawUser.id)),
+      ])
+    );
 
     return {
       user: sanitizeUserProfile(rawUser),

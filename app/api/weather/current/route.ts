@@ -11,7 +11,9 @@ function parseCoords(req: NextRequest) {
   const provider =
     providerRaw === 'open-meteo' ||
     providerRaw === 'met-no' ||
-    providerRaw === 'wttr'
+    providerRaw === 'wttr' ||
+    providerRaw === '7timer' ||
+    providerRaw === 'openweathermap'
       ? providerRaw
       : 'auto';
 

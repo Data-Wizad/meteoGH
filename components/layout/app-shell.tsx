@@ -547,9 +547,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <footer className="border-t border-slate-200 bg-white px-6 py-4 text-xs text-slate-500 dark:border-slate-800 dark:bg-[#0B1324] dark:text-slate-400">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <p>
-              meteoGH · National Weather Intelligence Platform for Ghana Meteorological Agency (GMet) · © 2026 Data-Wizad. All rights reserved.
-            </p>
+            <div className="space-y-0.5">
+              <p>
+                meteoGH · National Weather Intelligence Platform for Ghana Meteorological Agency (GMet)
+              </p>
+              <p>© 2026 Data-Wizad. All rights reserved.</p>
+            </div>
             <div className="flex flex-wrap items-center gap-4">
               <Link href="/about" className="hover:text-slate-900 dark:hover:text-slate-100">
                 Data Methodology
@@ -639,6 +642,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <option value="open-meteo">Open-Meteo</option>
                   <option value="met-no">MET Norway (ECMWF)</option>
                   <option value="wttr">Wttr.in (Global JSON)</option>
+                  <option value="7timer">7Timer! (NOAA/GFS)</option>
                 </SelectField>
               </div>
 

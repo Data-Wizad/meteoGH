@@ -43,7 +43,8 @@ export async function GET(req: NextRequest) {
     const user = await getOrCreateUser(
       decoded.uid,
       decoded.email || `${decoded.uid}@user.local`,
-      decoded.name
+      decoded.name,
+      decoded.email_verified === true
     );
     const [mfaCheck, analytics] = await Promise.all([
       verifyMfaSessionHeader(req, user),
@@ -86,7 +87,8 @@ export async function POST(req: NextRequest) {
     const user = await getOrCreateUser(
       decoded.uid,
       decoded.email || `${decoded.uid}@user.local`,
-      decoded.name
+      decoded.name,
+      decoded.email_verified === true
     );
 
     const body = (await req.json()) as {
@@ -253,11 +255,14 @@ export async function POST(req: NextRequest) {
 
         for (const row of unusedCodes) {
           if (verifyRecoveryCodeHash(body.recoveryCode, row.codeHash)) {
-            await db
+            const claimed = await db
               .update(mfaRecoveryCodes)
               .set({ usedAt: now })
-              .where(eq(mfaRecoveryCodes.id, row.id));
-            verifiedMethod = 'recovery_code';
+              .where(and(eq(mfaRecoveryCodes.id, row.id), isNull(mfaRecoveryCodes.usedAt)))
+              .returning({ id: mfaRecoveryCodes.id });
+            if (claimed.length === 1) {
+              verifiedMethod = 'recovery_code';
+            }
             break;
           }
         }
@@ -346,10 +351,17 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 4. Regenerate recovery codes (requires active MFA session + fresh TOTP code)
+    // 4. Regenerate recovery codes (requires active MFA session + fresh TOTP code + lockout enforcement)
     if (body.action === 'regenerate_recovery') {
       if (!user.mfaEnabled || !user.mfaSecretEnc) {
         return NextResponse.json({ error: 'MFA is not active.' }, { status: 400 });
+      }
+      if (user.mfaLockedUntil && user.mfaLockedUntil > now) {
+        const waitSec = Math.ceil((user.mfaLockedUntil.getTime() - now.getTime()) / 1000);
+        return NextResponse.json(
+          { error: `Account MFA temporarily locked after repeated failures. Retry in ${waitSec}s.` },
+          { status: 423 }
+        );
       }
       const mfaCheck = await verifyMfaSessionHeader(req, user);
       if (!mfaCheck.satisfied) {
@@ -363,8 +375,18 @@ export async function POST(req: NextRequest) {
         lastUsedStep: user.mfaLastUsedStep,
       });
       if (!totpRes.valid || totpRes.matchedStep === null) {
+        const nextFails = user.mfaFailedAttempts + 1;
+        const lockUntil = nextFails >= MAX_FAILED_ATTEMPTS ? new Date(now.getTime() + LOCKOUT_MS) : null;
+        await db
+          .update(users)
+          .set({ mfaFailedAttempts: nextFails, mfaLockedUntil: lockUntil, updatedAt: now })
+          .where(eq(users.id, user.id));
         return NextResponse.json(
-          { error: totpRes.reason || 'Enter a current 6-digit authenticator code to rotate recovery codes.' },
+          {
+            error: lockUntil
+              ? 'Too many failed MFA codes. Locked for 5 minutes.'
+              : totpRes.reason || 'Enter a current 6-digit authenticator code to rotate recovery codes.',
+          },
           { status: 400 }
         );
       }
@@ -443,10 +465,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ revoked: true });
     }
 
-    // 6. Disable MFA (requires valid TOTP or recovery code)
+    // 6. Disable MFA (requires valid TOTP or single-use recovery code + lockout enforcement)
     if (body.action === 'disable') {
       if (!user.mfaEnabled || !user.mfaSecretEnc) {
         return NextResponse.json({ error: 'MFA is already disabled.' }, { status: 400 });
+      }
+      if (user.mfaLockedUntil && user.mfaLockedUntil > now) {
+        const waitSec = Math.ceil((user.mfaLockedUntil.getTime() - now.getTime()) / 1000);
+        return NextResponse.json(
+          { error: `Account MFA temporarily locked after repeated failures. Retry in ${waitSec}s.` },
+          { status: 423 }
+        );
       }
       const activeSecret = decryptMfaSecret(user.mfaSecretEnc);
       const totpRes = verifyTotpCode(activeSecret, body.code || '', {
@@ -459,12 +488,34 @@ export async function POST(req: NextRequest) {
           .select()
           .from(mfaRecoveryCodes)
           .where(and(eq(mfaRecoveryCodes.userId, user.id), isNull(mfaRecoveryCodes.usedAt)));
-        allowed = unusedCodes.some((row) => verifyRecoveryCodeHash(body.recoveryCode!, row.codeHash));
+        for (const row of unusedCodes) {
+          if (verifyRecoveryCodeHash(body.recoveryCode, row.codeHash)) {
+            const claimed = await db
+              .update(mfaRecoveryCodes)
+              .set({ usedAt: now })
+              .where(and(eq(mfaRecoveryCodes.id, row.id), isNull(mfaRecoveryCodes.usedAt)))
+              .returning({ id: mfaRecoveryCodes.id });
+            if (claimed.length === 1) {
+              allowed = true;
+            }
+            break;
+          }
+        }
       }
 
       if (!allowed) {
+        const nextFails = user.mfaFailedAttempts + 1;
+        const lockUntil = nextFails >= MAX_FAILED_ATTEMPTS ? new Date(now.getTime() + LOCKOUT_MS) : null;
+        await db
+          .update(users)
+          .set({ mfaFailedAttempts: nextFails, mfaLockedUntil: lockUntil, updatedAt: now })
+          .where(eq(users.id, user.id));
         return NextResponse.json(
-          { error: 'Provide a valid 6-digit authenticator code or backup code to disable MFA.' },
+          {
+            error: lockUntil
+              ? 'Too many failed MFA codes. Locked for 5 minutes.'
+              : 'Provide a valid 6-digit authenticator code or backup code to disable MFA.',
+          },
           { status: 400 }
         );
       }

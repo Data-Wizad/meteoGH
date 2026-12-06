@@ -7,8 +7,7 @@ import {
 } from '../haversine.ts';
 import type { ProviderStatus, WeatherObservation, WeatherStation } from '../types.ts';
 
-const GMET_WIS2_BASE =
-  process.env.GMET_WIS2_BASE_URL || 'https://wis2.meteo.gov.gh/oapi';
+const GMET_WIS2_BASE = 'https://wis2.meteo.gov.gh/oapi';
 const SYNOP_COLLECTION = 'urn:wmo:md:gh-gmet:core.surface-based-observations.synop';
 
 interface Wis2StationFeature {

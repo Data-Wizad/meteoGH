@@ -1,18 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { extractClientIp, validateCoordinates } from '@/lib/security/sanitize.ts';
+import { checkRateLimit } from '@/lib/weather/cache.ts';
 import {
   getLocationWeatherBundle,
   getNationalSynopSnapshot,
 } from '@/lib/weather/providers/index.ts';
 
 export async function GET(req: NextRequest) {
+  const ip = extractClientIp(req.headers);
+  if (!checkRateLimit(`analytics:${ip}`, 300, 60).allowed) {
+    return NextResponse.json({ error: 'Rate limit exceeded. Retry shortly.' }, { status: 429 });
+  }
+
   const { searchParams } = new URL(req.url);
   const lat = Number(searchParams.get('lat') ?? 5.6037);
   const lon = Number(searchParams.get('lon') ?? -0.187);
   const name = (searchParams.get('name') || 'Accra').slice(0, 100);
-  const wigosId = searchParams.get('wigosId') || '';
+  const wigosId = (searchParams.get('wigosId') || '').slice(0, 64);
 
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-    return NextResponse.json({ error: 'Invalid coordinates.' }, { status: 400 });
+  const coordCheck = validateCoordinates(lat, lon);
+  if (!coordCheck.valid) {
+    return NextResponse.json({ error: coordCheck.error }, { status: 400 });
   }
 
   try {
@@ -32,6 +40,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       locationName: locationBundle.locationName,
       regionName: locationBundle.regionName,
+      currentConditions: locationBundle.current,
       hourlyForecast: locationBundle.hourly,
       dailyForecast: locationBundle.daily,
       regionalSummaries: snapshot.regionalSummaries,

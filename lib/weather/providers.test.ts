@@ -13,6 +13,13 @@ import {
   classifyAirQuality,
   normalizeOpenMeteoAirQuality,
 } from './providers/open-meteo-air-quality.ts';
+import {
+  normalizeSevenTimerResponse,
+  parseSevenTimerInit,
+  sevenTimerWeatherToLabel,
+} from './providers/seventimer.ts';
+import { normalizeOpenWeatherMapResponse } from './providers/openweathermap.ts';
+import { isTransientSqlDisconnect, withSqlRetry } from '../../src/db/retry.ts';
 
 test('resolveRegionFromCoordinates resolves Accra to Greater Accra Region', () => {
   const region = resolveRegionFromCoordinates(5.6037, -0.187);
@@ -233,4 +240,120 @@ test('classifyAirQuality and normalizeOpenMeteoAirQuality classify Harmattan dus
   assert.equal(aq?.pm25, 7.7);
   assert.equal(aq?.dustUgM3, 11.0);
   assert.equal(aq?.aqiLabel, 'Fair');
+});
+
+test('7Timer! helpers and normalizeSevenTimerResponse transform NOAA/GFS civil dataseries', () => {
+  const initDate = parseSevenTimerInit('2026120606');
+  assert.equal(initDate.toISOString(), '2026-12-06T06:00:00.000Z');
+  assert.equal(sevenTimerWeatherToLabel('pcloudyday'), 'Partly Cloudy');
+  assert.equal(sevenTimerWeatherToLabel('tsrainnight'), 'Thunderstorm');
+
+  const normalized = normalizeSevenTimerResponse(
+    {
+      product: 'civil',
+      init: '2026120606',
+      dataseries: [
+        {
+          timepoint: 3,
+          cloudcover: 4,
+          prec_type: 'none',
+          prec_amount: 0,
+          temp2m: 29,
+          rh2m: '74%',
+          wind10m: { direction: 'SW', speed: 3 },
+          weather: 'pcloudyday',
+        },
+        {
+          timepoint: 6,
+          cloudcover: 7,
+          prec_type: 'rain',
+          prec_amount: 3,
+          temp2m: 27,
+          rh2m: '82%',
+          wind10m: { direction: 'SSW', speed: 4 },
+          weather: 'rainday',
+        },
+      ],
+    },
+    5.6037,
+    -0.187,
+    'Accra',
+    'Greater Accra Region',
+    '2026-12-06T06:05:00.000Z'
+  );
+
+  assert.equal(normalized.current?.temperatureC, 29);
+  assert.equal(normalized.current?.relativeHumidityPct, 74);
+  assert.equal(normalized.current?.windSpeedKmh, 20);
+  assert.equal(normalized.current?.conditionLabel, 'Partly Cloudy');
+  assert.equal(normalized.hourly.length, 2);
+  assert.equal(normalized.hourly[1]?.precipitationMm, 2.5);
+  assert.equal(normalized.daily.length, 1);
+  assert.equal(normalized.daily[0]?.tempMinC, 27);
+  assert.equal(normalized.daily[0]?.tempMaxC, 29);
+  assert.equal(normalized.daily[0]?.precipSumMm, 2.5);
+});
+
+test('normalizeOpenWeatherMapResponse maps OWM current and 5-day 3h forecast payloads', () => {
+  const normalized = normalizeOpenWeatherMapResponse(
+    {
+      main: { temp: 30.2, feels_like: 34.5, humidity: 71, pressure: 1011 },
+      wind: { speed: 4.5, deg: 220 },
+      clouds: { all: 40 },
+      visibility: 10000,
+      weather: [{ id: 802, main: 'Clouds', description: 'scattered clouds', icon: '03d' }],
+      sys: { sunrise: 1796536680, sunset: 1796579280 },
+      dt: 1796550000,
+    },
+    {
+      list: [
+        {
+          dt: 1796551200,
+          dt_txt: '2026-12-06 12:00:00',
+          main: { temp: 30.2, feels_like: 34.5, humidity: 71, pressure: 1011 },
+          weather: [{ id: 802, main: 'Clouds', description: 'scattered clouds', icon: '03d' }],
+          clouds: { all: 40 },
+          wind: { speed: 4.5, deg: 220 },
+          pop: 0.25,
+          rain: { '3h': 0.5 },
+        },
+      ],
+    },
+    5.6037,
+    -0.187,
+    'Accra',
+    'Greater Accra Region',
+    '2026-12-06T12:00:00.000Z'
+  );
+
+  assert.equal(normalized.current?.temperatureC, 30.2);
+  assert.equal(normalized.current?.windSpeedKmh, 16.2);
+  assert.equal(normalized.current?.conditionLabel, 'Scattered clouds');
+  assert.equal(normalized.hourly.length, 1);
+  assert.equal(normalized.daily.length, 1);
+  assert.equal(normalized.daily[0]?.precipSumMm, 0.5);
+});
+
+test('isTransientSqlDisconnect detects Cloud SQL scale-to-zero and idle socket errors and withSqlRetry recovers cleanly', async () => {
+  assert.equal(
+    isTransientSqlDisconnect(new Error('Connection terminated unexpectedly')),
+    true
+  );
+  assert.equal(
+    isTransientSqlDisconnect(Object.assign(new Error('reset'), { code: 'ECONNRESET' })),
+    true
+  );
+  assert.equal(isTransientSqlDisconnect(new Error('syntax error at or near SELECT')), false);
+
+  let attempts = 0;
+  const result = await withSqlRetry(async () => {
+    attempts += 1;
+    if (attempts === 1) {
+      throw new Error('Connection terminated unexpectedly');
+    }
+    return 'ok';
+  });
+
+  assert.equal(attempts, 2);
+  assert.equal(result, 'ok');
 });

@@ -30,7 +30,8 @@ export async function GET(req: NextRequest) {
     const user = await getOrCreateUser(
       decoded.uid,
       decoded.email || `${decoded.uid}@user.local`,
-      decoded.name
+      decoded.name,
+      decoded.email_verified === true
     );
     const analytics = await getUsageAnalyticsSummary(user.id);
     return NextResponse.json({
@@ -62,7 +63,8 @@ export async function POST(req: NextRequest) {
     const user = await getOrCreateUser(
       decoded.uid,
       decoded.email || `${decoded.uid}@user.local`,
-      decoded.name
+      decoded.name,
+      decoded.email_verified === true
     );
     const body = (await req.json()) as {
       eventType?: string;

@@ -2,7 +2,9 @@ import { eq } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyBearerToken } from '@/lib/firebase-admin.ts';
 import { requireAdminResponse, verifyMfaSessionHeader } from '@/lib/security/mfa-server.ts';
+import { extractClientIp } from '@/lib/security/sanitize.ts';
 import { maskClientIp, PROFILE_TIERS, resolveProfileTier } from '@/lib/security/usage-profile.ts';
+import { checkRateLimit } from '@/lib/weather/cache.ts';
 import { GHANA_16_REGIONS, GMET_WIS2_CATALOG_FALLBACK } from '@/lib/weather/ghana-data.ts';
 import { db, isSqlConfigured } from '@/src/db/index.ts';
 import { users } from '@/src/db/schema.ts';
@@ -29,7 +31,8 @@ export async function GET(req: NextRequest) {
     const user = await getOrCreateUser(
       decoded.uid,
       decoded.email || `${decoded.uid}@user.local`,
-      decoded.name
+      decoded.name,
+      decoded.email_verified === true
     );
     const [analytics, mfaCheck] = await Promise.all([
       getUsageAnalyticsSummary(user.id),
@@ -62,11 +65,17 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ error: 'Database unavailable' }, { status: 503 });
   }
 
+  const ip = extractClientIp(req.headers);
+  if (!checkRateLimit(`profile-put:${decoded.uid}:${ip}`, 30, 60).allowed) {
+    return NextResponse.json({ error: 'Rate limit exceeded. Retry shortly.' }, { status: 429 });
+  }
+
   try {
     const user = await getOrCreateUser(
       decoded.uid,
       decoded.email || `${decoded.uid}@user.local`,
-      decoded.name
+      decoded.name,
+      decoded.email_verified === true
     );
 
     const adminDenied = requireAdminResponse(user, decoded);
@@ -110,6 +119,8 @@ export async function PUT(req: NextRequest) {
       body.preferredProvider === 'open-meteo' ||
       body.preferredProvider === 'met-no' ||
       body.preferredProvider === 'wttr' ||
+      body.preferredProvider === '7timer' ||
+      body.preferredProvider === 'openweathermap' ||
       body.preferredProvider === 'auto'
         ? body.preferredProvider
         : user.preferredProvider;

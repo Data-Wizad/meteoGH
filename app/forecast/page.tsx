@@ -2,9 +2,9 @@
 
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CloudRain, Sunrise, Sunset, Wind } from 'lucide-react';
+import { AlertTriangle, CloudRain, RefreshCw, Sunrise, Wind } from 'lucide-react';
 import { useWeatherApp } from '@/components/providers/app-providers.tsx';
-import { Card, SelectField } from '@/components/ui/primitives.tsx';
+import { Button, Card, SelectField } from '@/components/ui/primitives.tsx';
 import {
   HourlyRainfallChart,
   HourlyTemperatureChart,
@@ -32,14 +32,14 @@ interface ForecastResponse {
   airQuality?: AirQualitySummary | null;
   status: ProviderStatus;
   providers?: ProviderStatus[];
-  activeSupplementaryProvider?: 'open-meteo' | 'met-no' | 'wttr';
+  activeSupplementaryProvider?: 'open-meteo' | 'met-no' | 'wttr' | '7timer' | 'openweathermap';
 }
 
 export default function ForecastPage() {
   const { activeLocation, unitSystem, supplementaryProvider, setSupplementaryProvider } =
     useWeatherApp();
 
-  const { data, isLoading } = useQuery<ForecastResponse>({
+  const { data, isLoading, isError, error, refetch } = useQuery<ForecastResponse>({
     queryKey: [
       'forecast-page',
       activeLocation.latitude,
@@ -73,6 +73,10 @@ export default function ForecastPage() {
               ? 'MET Norway Locationforecast 2.0 (ECMWF)'
               : data?.activeSupplementaryProvider === 'wttr'
               ? 'Wttr.in Global Weather JSON Feed'
+              : data?.activeSupplementaryProvider === '7timer'
+              ? '7Timer! NOAA/GFS Civil Model (Key-Free)'
+              : data?.activeSupplementaryProvider === 'openweathermap'
+              ? 'OpenWeatherMap Current & 5-Day Forecast'
               : 'Open-Meteo ECMWF/GFS Numerical Model'}{' '}
             (supplementary to GMet SYNOP observations)
           </p>
@@ -90,9 +94,25 @@ export default function ForecastPage() {
             <option value="open-meteo">Open-Meteo (ECMWF/GFS)</option>
             <option value="met-no">MET Norway (ECMWF)</option>
             <option value="wttr">Wttr.in (Global JSON)</option>
+            <option value="7timer">7Timer! (NOAA/GFS)</option>
           </SelectField>
         </div>
       </div>
+
+      {isError && (
+        <Card className="flex flex-wrap items-center justify-between gap-3 border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+            <span>
+              {error instanceof Error ? error.message : 'Unable to reach forecast provider right now.'}
+            </span>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => refetch()}>
+            <RefreshCw className="h-3.5 w-3.5" />
+            Retry
+          </Button>
+        </Card>
+      )}
 
       {data?.airQuality && (
         <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs">

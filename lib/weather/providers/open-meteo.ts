@@ -8,10 +8,8 @@ import type {
   ProviderStatus,
 } from '../types.ts';
 
-const OPEN_METEO_BASE =
-  process.env.OPEN_METEO_BASE_URL || 'https://api.open-meteo.com/v1';
-const OPEN_METEO_ARCHIVE =
-  process.env.OPEN_METEO_ARCHIVE_URL || 'https://archive-api.open-meteo.com/v1';
+const OPEN_METEO_BASE = 'https://api.open-meteo.com/v1';
+const OPEN_METEO_ARCHIVE = 'https://archive-api.open-meteo.com/v1';
 
 export function weatherCodeToLabel(code: number | null | undefined): string {
   if (code === null || code === undefined) return 'Partly Cloudy';

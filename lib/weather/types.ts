@@ -4,7 +4,9 @@ export type SupplementaryForecastProvider =
   | 'auto'
   | 'open-meteo'
   | 'met-no'
-  | 'wttr';
+  | 'wttr'
+  | '7timer'
+  | 'openweathermap';
 
 export type WeatherLayer =
   | 'temperature'

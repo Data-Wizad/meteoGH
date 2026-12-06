@@ -41,6 +41,15 @@ test('isAdminAccount enforces verified admin email or database admin role strict
     false
   );
 
+  // Unverified token matching admin email on a non-admin DB record must NOT elevate
+  assert.equal(
+    isAdminAccount(
+      { role: 'user', email: 'annordanso6919@gmail.com' },
+      { email: 'annordanso6919@gmail.com', email_verified: false }
+    ),
+    false
+  );
+
   // Standard user cannot edit database
   assert.equal(
     isAdminAccount(

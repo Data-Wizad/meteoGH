@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ExternalLink, MapPin, Search, Star } from 'lucide-react';
+import { AlertTriangle, ExternalLink, MapPin, RefreshCw, Search, Star } from 'lucide-react';
 import { useWeatherApp } from '@/components/providers/app-providers.tsx';
 import { Button, Card, Input, SelectField } from '@/components/ui/primitives.tsx';
 import { GHANA_16_REGIONS } from '@/lib/weather/ghana-data.ts';
@@ -33,7 +33,7 @@ export default function WeatherStationsPage() {
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [selectedWigosId, setSelectedWigosId] = useState<string | null>(null);
 
-  const { data, isLoading } = useQuery<{ stations: StationDirectoryItem[] }>({
+  const { data, isLoading, isError, error, refetch } = useQuery<{ stations: StationDirectoryItem[] }>({
     queryKey: ['stations-directory', activeLocation.latitude, activeLocation.longitude],
     queryFn: async () => {
       const params = new URLSearchParams({
@@ -77,6 +77,21 @@ export default function WeatherStationsPage() {
           Meteorological Agency across all 16 regions.
         </p>
       </div>
+
+      {isError && (
+        <Card className="flex flex-wrap items-center justify-between gap-3 border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+            <span>
+              {error instanceof Error ? error.message : 'Unable to load GMet station directory.'}
+            </span>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => refetch()}>
+            <RefreshCw className="h-3.5 w-3.5" />
+            Retry
+          </Button>
+        </Card>
+      )}
 
       {/* Filters */}
       <Card className="p-4">

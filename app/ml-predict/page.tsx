@@ -12,11 +12,11 @@ import {
   ShieldAlert,
   ArrowRight,
   Sparkles,
-  RefreshCw,
   Sliders,
   BarChart2,
 } from 'lucide-react';
-import { Card, Button, SelectField, Input } from '@/components/ui/primitives.tsx';
+import { useWeatherApp } from '@/components/providers/app-providers.tsx';
+import { Card, SelectField } from '@/components/ui/primitives.tsx';
 import { GHANA_16_REGIONS } from '@/lib/weather/ghana-data.ts';
 import {
   LineChart,
@@ -41,6 +41,7 @@ interface HistoricalRecord {
 }
 
 export default function ClimateMlPredictorPage() {
+  const { theme } = useWeatherApp();
   const [selectedRegion, setSelectedRegion] = useState(GHANA_16_REGIONS[0].name);
   const [scenario, setScenario] = useState<'ssp126' | 'ssp245' | 'ssp585'>('ssp245');
   const [targetYears, setTargetYears] = useState<number>(15); // 2026 to 2041+
@@ -180,8 +181,8 @@ export default function ClimateMlPredictorPage() {
           <SelectField
             aria-label="Select IPCC climate scenario"
             value={scenario}
-            onChange={(e) => setScenario(e.target.value as any)}
-            className="w-44"
+            onChange={(e) => setScenario(e.target.value as 'ssp126' | 'ssp245' | 'ssp585')}
+            className="w-52"
           >
             <option value="ssp126">SSP1-2.6 (Low Emissions)</option>
             <option value="ssp245">SSP2-4.5 (Intermediate)</option>
@@ -280,8 +281,8 @@ export default function ClimateMlPredictorPage() {
                   }}
                 />
                 <Legend />
-                <Area type="monotone" dataKey="upperConfidence" stroke="transparent" fill="#38bdf8" fillOpacity={0.15} name="Upper 95% Bound" />
-                <Area type="monotone" dataKey="lowerConfidence" stroke="transparent" fill="#ffffff" fillOpacity={0.8} name="Lower 95% Bound" />
+                <Area type="monotone" dataKey="upperConfidence" stroke="transparent" fill="#38bdf8" fillOpacity={0.18} name="Upper 95% Bound" />
+                <Area type="monotone" dataKey="lowerConfidence" stroke="transparent" fill={theme === 'dark' ? '#0f172a' : '#ffffff'} fillOpacity={theme === 'dark' ? 0.92 : 0.85} name="Lower 95% Bound" />
                 <Line type="monotone" dataKey="temperature" stroke="#0284c7" strokeWidth={2.5} dot={false} name="Mean Temperature (°C)" />
               </AreaChart>
             </ResponsiveContainer>

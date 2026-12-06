@@ -1,5 +1,5 @@
 import { desc, eq } from 'drizzle-orm';
-import { db, isSqlConfigured, pool } from './index.ts';
+import { db, isSqlConfigured, isTransientSqlDisconnect, pool, withSqlRetry } from './index.ts';
 import {
   dataProviders,
   regions,
@@ -46,7 +46,9 @@ export async function ensureRegionsSeeded() {
     }
     _regionsSeeded = true;
   } catch (error) {
-    console.error('Database error seeding regions:', error);
+    if (!isTransientSqlDisconnect(error)) {
+      console.warn('Database warning seeding regions:', error);
+    }
   }
 }
 
@@ -159,7 +161,9 @@ export async function syncStationsAndObservationsToDb(
         },
       });
   } catch (error) {
-    console.error('Database sync warning:', error);
+    if (!isTransientSqlDisconnect(error)) {
+      console.warn('Database sync warning:', error);
+    }
   }
 }
 
@@ -173,27 +177,31 @@ export async function queryPostGisNearestStations(
 ): Promise<Array<{ wigosId: string; distanceMeters: number }>> {
   if (!isSqlConfigured()) return [];
   try {
-    const res = await pool.query<{ wigos_id: string; distance_meters: number }>(
-      `
-      SELECT
-        wigos_id,
-        ST_Distance(
-          ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)::geography,
-          ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography
-        ) AS distance_meters
-      FROM weather_stations
-      WHERE is_active = true
-      ORDER BY distance_meters ASC
-      LIMIT $3
-      `,
-      [targetLon, targetLat, limit]
+    const res = await withSqlRetry(() =>
+      pool.query<{ wigos_id: string; distance_meters: number }>(
+        `
+        SELECT
+          wigos_id,
+          ST_Distance(
+            ST_SetSRID(ST_MakePoint(longitude, latitude), 4326)::geography,
+            ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography
+          ) AS distance_meters
+        FROM weather_stations
+        WHERE is_active = true
+        ORDER BY distance_meters ASC
+        LIMIT $3
+        `,
+        [targetLon, targetLat, limit]
+      )
     );
     return res.rows.map((row) => ({
       wigosId: row.wigos_id,
       distanceMeters: Number(row.distance_meters),
     }));
   } catch (error) {
-    console.error('PostGIS spatial query warning:', error);
+    if (!isTransientSqlDisconnect(error)) {
+      console.warn('PostGIS spatial query warning:', error);
+    }
     return [];
   }
 }
@@ -201,11 +209,13 @@ export async function queryPostGisNearestStations(
 export async function getStoredAlerts(): Promise<WeatherAlertItem[]> {
   if (!isSqlConfigured()) return [];
   try {
-    const rows = await db
-      .select()
-      .from(weatherAlerts)
-      .orderBy(desc(weatherAlerts.issuedAt))
-      .limit(50);
+    const rows = await withSqlRetry(() =>
+      db
+        .select()
+        .from(weatherAlerts)
+        .orderBy(desc(weatherAlerts.issuedAt))
+        .limit(50)
+    );
 
     return rows.map((r) => ({
       id: String(r.id),
@@ -224,7 +234,9 @@ export async function getStoredAlerts(): Promise<WeatherAlertItem[]> {
       isActive: r.isActive && r.expiresAt.getTime() > Date.now(),
     }));
   } catch (error) {
-    console.error('Database error fetching alerts:', error);
+    if (!isTransientSqlDisconnect(error)) {
+      console.warn('Database warning fetching alerts:', error);
+    }
     return [];
   }
 }
@@ -232,22 +244,26 @@ export async function getStoredAlerts(): Promise<WeatherAlertItem[]> {
 export async function getStoredObservationsHistory(wigosId?: string, limit = 100) {
   if (!isSqlConfigured()) return [];
   try {
-    const rows = wigosId
-      ? await db
-          .select()
-          .from(weatherObservations)
-          .where(eq(weatherObservations.wigosId, wigosId))
-          .orderBy(desc(weatherObservations.reportTime))
-          .limit(limit)
-      : await db
-          .select()
-          .from(weatherObservations)
-          .orderBy(desc(weatherObservations.reportTime))
-          .limit(limit);
+    const rows = await withSqlRetry(() =>
+      wigosId
+        ? db
+            .select()
+            .from(weatherObservations)
+            .where(eq(weatherObservations.wigosId, wigosId))
+            .orderBy(desc(weatherObservations.reportTime))
+            .limit(limit)
+        : db
+            .select()
+            .from(weatherObservations)
+            .orderBy(desc(weatherObservations.reportTime))
+            .limit(limit)
+    );
 
     return rows;
   } catch (error) {
-    console.error('Database error fetching observations history:', error);
+    if (!isTransientSqlDisconnect(error)) {
+      console.warn('Database warning fetching observations history:', error);
+    }
     return [];
   }
 }
@@ -255,9 +271,13 @@ export async function getStoredObservationsHistory(wigosId?: string, limit = 100
 export async function getDbWeatherStations() {
   if (!isSqlConfigured()) return [];
   try {
-    return await db.select().from(weatherStations).orderBy(weatherStations.name);
+    return await withSqlRetry(() =>
+      db.select().from(weatherStations).orderBy(weatherStations.name)
+    );
   } catch (error) {
-    console.error('Database error fetching weather_stations:', error);
+    if (!isTransientSqlDisconnect(error)) {
+      console.warn('Database warning fetching weather_stations:', error);
+    }
     return [];
   }
 }

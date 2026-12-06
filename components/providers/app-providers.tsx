@@ -199,7 +199,9 @@ function WeatherStateProvider({ children }: { children: React.ReactNode }) {
           storedProvider === 'auto' ||
           storedProvider === 'open-meteo' ||
           storedProvider === 'met-no' ||
-          storedProvider === 'wttr'
+          storedProvider === 'wttr' ||
+          storedProvider === '7timer' ||
+          storedProvider === 'openweathermap'
         ) {
           setSupplementaryProviderState(storedProvider);
         }
@@ -275,8 +277,21 @@ function WeatherStateProvider({ children }: { children: React.ReactNode }) {
       } catch {
         // graceful fallback to localStorage
       }
+    }, () => {
+      setAuthLoading(false);
     });
     return () => unsubscribe();
+  }, []);
+
+  // Guard against raw DOM Event objects (e.g. iframe script/WebSocket/HMR events) triggering "[object Event]" overlays
+  useEffect(() => {
+    const handleUnhandledRejection = (event: PromiseRejectionEvent) => {
+      if (event.reason instanceof Event) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener('unhandledrejection', handleUnhandledRejection, true);
+    return () => window.removeEventListener('unhandledrejection', handleUnhandledRejection, true);
   }, []);
 
   // Track browser tab visibility to avoid unnecessary requests when inactive
@@ -330,7 +345,13 @@ function WeatherStateProvider({ children }: { children: React.ReactNode }) {
           }, pollingIntervalMs)
         : null;
 
+    const handlePageHide = () => {
+      if (eventSource) eventSource.close();
+    };
+    window.addEventListener('pagehide', handlePageHide);
+
     return () => {
+      window.removeEventListener('pagehide', handlePageHide);
       if (eventSource) eventSource.close();
       if (timer) clearInterval(timer);
     };

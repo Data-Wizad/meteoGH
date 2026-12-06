@@ -6,17 +6,7 @@ export interface DecodedTokenIdentity {
 }
 
 export function getAdminEmailAllowlist(): Set<string> {
-  const set = new Set<string>([PRIMARY_ADMIN_EMAIL]);
-  if (typeof process !== 'undefined' && process.env) {
-    const extra = process.env.ADMIN_EMAILS || process.env.ADMIN_EMAIL || '';
-    for (const part of extra.split(',')) {
-      const normalized = part.trim().toLowerCase();
-      if (normalized.includes('@')) {
-        set.add(normalized);
-      }
-    }
-  }
-  return set;
+  return new Set<string>([PRIMARY_ADMIN_EMAIL]);
 }
 
 export function isAdminEmail(email?: string | null): boolean {
@@ -33,6 +23,9 @@ export function isAdminAccount(
   }
   if (decoded?.email && decoded.email_verified !== false && isAdminEmail(decoded.email)) {
     return true;
+  }
+  if (decoded && decoded.email_verified === false) {
+    return false;
   }
   if (user?.email && isAdminEmail(user.email)) {
     return true;

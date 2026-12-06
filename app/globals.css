@@ -1,24 +1,29 @@
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&family=Public+Sans:wght@400;500;600&display=swap');
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   html {
-    font-family: var(--font-public-sans), system-ui, sans-serif;
+    font-family: 'Public Sans', system-ui, sans-serif;
     scroll-behavior: smooth;
   }
 
   h1, h2, h3, h4, .font-display {
-    font-family: var(--font-jakarta), system-ui, sans-serif;
+    font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
   }
 
   .font-mono, .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
 }
 
 /* Clean Leaflet overrides for light & dark mode */
 .leaflet-container {
-  font-family: var(--font-public-sans), system-ui, sans-serif;
+  font-family: 'Public Sans', system-ui, sans-serif;
   background: #e2e8f0;
 }
 

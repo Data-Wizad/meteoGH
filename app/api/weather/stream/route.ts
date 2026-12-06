@@ -10,8 +10,17 @@ export async function GET(req: NextRequest) {
     async start(controller) {
       let closed = false;
 
+      const safeEnqueue = (chunk: string) => {
+        if (closed || req.signal.aborted) return;
+        try {
+          controller.enqueue(encoder.encode(chunk));
+        } catch {
+          closed = true;
+        }
+      };
+
       const sendSnapshot = async () => {
-        if (closed) return;
+        if (closed || req.signal.aborted) return;
         try {
           const snapshot = await getNationalSynopSnapshot();
           const payload = JSON.stringify({
@@ -21,12 +30,10 @@ export async function GET(req: NextRequest) {
             providers: snapshot.providers,
             latestReportTime: snapshot.observations[0]?.reportTime ?? null,
           });
-          controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+          safeEnqueue(`data: ${payload}\n\n`);
         } catch {
-          controller.enqueue(
-            encoder.encode(
-              `data: ${JSON.stringify({ type: 'sync_error', timestamp: new Date().toISOString() })}\n\n`
-            )
+          safeEnqueue(
+            `data: ${JSON.stringify({ type: 'sync_error', timestamp: new Date().toISOString() })}\n\n`
           );
         }
       };

@@ -1,26 +1,7 @@
 import type { Metadata } from 'next';
-import { JetBrains_Mono, Plus_Jakarta_Sans, Public_Sans } from 'next/font/google';
 import './globals.css';
 import { AppProviders } from '@/components/providers/app-providers.tsx';
 import { AppShell } from '@/components/layout/app-shell.tsx';
-
-const jakarta = Plus_Jakarta_Sans({
-  subsets: ['latin'],
-  weight: ['500', '600', '700'],
-  variable: '--font-jakarta',
-});
-
-const publicSans = Public_Sans({
-  subsets: ['latin'],
-  weight: ['400', '500', '600'],
-  variable: '--font-public-sans',
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ['latin'],
-  weight: ['400', '500', '600'],
-  variable: '--font-mono',
-});
 
 export const metadata: Metadata = {
   title: 'meteoGH — Ghana Meteorological Agency Weather Intelligence',
@@ -46,7 +27,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       lang="en"
       suppressHydrationWarning
       data-scroll-behavior="smooth"
-      className={`${jakarta.variable} ${publicSans.variable} ${jetbrainsMono.variable}`}
     >
       <body
         suppressHydrationWarning
